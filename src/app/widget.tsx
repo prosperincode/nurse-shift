@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 
 import { countdown, heroLabel } from '@/components/home/hero-card';
+import { Sheet } from '@/components/sheet';
 import { SheetHeader } from '@/components/sheet-header';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useNow } from '@/hooks/use-now';
@@ -19,7 +20,7 @@ export default function WidgetSheet() {
   const clock = new Date(now);
 
   return (
-    <View className="gap-3 px-[18px] pb-safe-offset-4 pt-6">
+    <Sheet className="gap-3 px-[18px] pb-safe-offset-4 pt-2">
       <SheetHeader title="Lock-screen widget" sub="Your next shift without unlocking." />
       <View className="relative items-center gap-3.5 overflow-hidden rounded-[32px] bg-ink px-[18px] pb-[18px] pt-[26px]">
         <View className="absolute -left-10 -top-[50px] h-40 w-40 rounded-full bg-sky" />
@@ -53,6 +54,6 @@ export default function WidgetSheet() {
       >
         <Text className="font-sans-bold text-[16.5px] text-white">Add to lock screen</Text>
       </PressableScale>
-    </View>
+    </Sheet>
   );
 }

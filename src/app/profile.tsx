@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { NameField, SalaryCard, WardPicker } from '@/components/profile-fields';
+import { Sheet } from '@/components/sheet';
 import { SheetHeader } from '@/components/sheet-header';
 import { Grid } from '@/components/ui/grid';
 import { PressableScale } from '@/components/ui/pressable-scale';
@@ -17,9 +18,9 @@ export default function ProfileSheet() {
   const { showToast } = useUiActions();
 
   return (
-    <ScrollView contentContainerClassName="gap-2.5 px-[18px] pb-safe-offset-6 pt-6" keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+    <Sheet height="90%" className="gap-2.5 px-[18px] pb-safe-offset-6 pt-2">
       <SheetHeader title="Pay & profile" />
-      <NameField size={26} />
+      <NameField size={26} inSheet />
       <SalaryCard note={false} />
       <View className="gap-2.5 rounded-[26px] bg-sky px-4 py-3.5">
         <Text className="font-sans-bold text-[13px] text-ink">Working a public holiday pays</Text>
@@ -55,6 +56,6 @@ export default function ProfileSheet() {
       >
         <Text className="font-sans-bold text-[16.5px] text-white">Save</Text>
       </PressableScale>
-    </ScrollView>
+    </Sheet>
   );
 }

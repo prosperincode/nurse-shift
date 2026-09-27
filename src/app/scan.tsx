@@ -13,7 +13,7 @@ import Animated, {
 import { CircleButton } from '@/components/ui/buttons';
 import { Icon } from '@/components/ui/icon';
 import { PressableScale } from '@/components/ui/pressable-scale';
-import { EASE_IN_OUT, enterFlash, enterPop, enterRise } from '@/lib/motion';
+import { DISMISS_MS, EASE_IN_OUT, enterPop, flashOut, enterRise } from '@/lib/motion';
 import { MONTH_NAMES, daysIn, monthWeeks } from '@/lib/calendar';
 import { MONTHS, ROTA_SHEET_CYCLE, ROTA_SHEET_NAMES, scannedMonth } from '@/lib/demo-data';
 import { HOLIDAYS, holidayName } from '@/lib/holidays';
@@ -68,9 +68,12 @@ export default function ScanScreen() {
 
   const apply = () => {
     if (forSetup) {
-      fillSetupDraft(map);
+      // Fill once the scanner is out of the way, so the calendar's cascade is seen.
       router.back();
-      showToast('September filled from your photo', 300);
+      setTimeout(() => {
+        fillSetupDraft(map);
+        showToast('September filled from your photo');
+      }, DISMISS_MS);
       return;
     }
     addScannedMonth(m, map);
@@ -103,7 +106,7 @@ export default function ScanScreen() {
         <PaperRota m={m} map={map} highlight={phase === 'review' || (phase === 'read' && step >= 1)} />
         <Corners />
         {phase === 'read' && <ScanLine />}
-        {flash && <Animated.View entering={enterFlash()} pointerEvents="none" className="absolute inset-0 bg-white opacity-0" />}
+        {flash && <Animated.View pointerEvents="none" className="absolute inset-0 bg-white" style={flashOut} />}
       </View>
 
       {phase === 'aim' && (

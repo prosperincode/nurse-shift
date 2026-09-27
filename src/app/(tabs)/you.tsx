@@ -3,7 +3,6 @@ import { Image, Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { ScreenScroll } from '@/components/screen-scroll';
-import { Float } from '@/components/ui/float';
 import { Icon } from '@/components/ui/icon';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Toggle } from '@/components/ui/toggle';
@@ -11,9 +10,10 @@ import { useRotaNav } from '@/hooks/use-rota-nav';
 import { HOLIDAYS } from '@/lib/holidays';
 import { pula } from '@/lib/money';
 import { enterUp } from '@/lib/motion';
+import { patternLabel } from '@/lib/pattern';
 import { annualLeaveLeft, owedDays } from '@/lib/rota';
 import { ANNUAL_LEAVE_DAYS } from '@/lib/shifts';
-import { useNurseName, usePayRates, usePlus, usePrefs, useRota, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
+import { useCrews, useNurseName, usePattern, usePayRates, usePrefs, useRota, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 type Row = { title: string; sub: string; dot?: string; danger?: boolean; onPress?: () => void; toggle?: keyof Prefs };
@@ -21,9 +21,10 @@ type Row = { title: string; sub: string; dot?: string; danger?: boolean; onPress
 export default function YouTab() {
   const name = useNurseName();
   const ward = useWard();
-  const plus = usePlus();
   const prefs = usePrefs();
   const rota = useRota();
+  const pattern = usePattern();
+  const crews = useCrews();
   const { salary, extra, multiplier } = usePayRates();
   const { togglePref, restartOnboarding } = useShiftActions();
   const { showToast } = useUiActions();
@@ -41,7 +42,24 @@ export default function YouTab() {
         { title: 'Salary & holiday pay', sub: `${pula(salary)} / month · +${pula(extra)} per holiday worked`, dot: '#D9D0FF', onPress: () => router.push('/profile') },
         { title: 'Public holidays', sub: `Botswana · ${HOLIDAYS.length} in 2026`, dot: '#75AADB', onPress: () => router.push('/holidays') },
         { title: 'Leave & owed days', sub: `Annual ${annualLeaveLeft(rota)} of ${ANNUAL_LEAVE_DAYS} left · Owed ${owedDays(rota).left}`, dot: '#9B87F5', onPress: nav.bookLeave },
+        {
+          title: 'Repeating pattern',
+          sub: pattern ? `${patternLabel(pattern.cycle)} · edit or clear` : 'Not set · 4 on 4 off, or build your own',
+          dot: '#FF6B4A',
+          onPress: () => router.push('/pattern'),
+        },
         { title: 'Scan a paper rota', sub: 'Fill a whole month from a photo', dot: '#D4F27A', onPress: () => router.push({ pathname: '/scan', params: { month: '9' } }) },
+      ],
+    },
+    {
+      title: 'YOUR WARD',
+      rows: [
+        {
+          title: 'People & teams',
+          sub: crews.length ? `Following ${crews.length} · ${crews.slice(0, 3).map((c) => c.name).join(', ')}${crews.length > 3 ? '…' : ''}` : 'See who’s on with you each day',
+          dot: '#D5F5E6',
+          onPress: () => router.push('/crews'),
+        },
       ],
     },
     {
@@ -92,29 +110,6 @@ export default function YouTab() {
           </View>
         </PressableScale>
       </Animated.View>
-
-      {plus ? (
-        <View className="flex-row items-center justify-between rounded-[30px] bg-lemon px-5 py-[18px]">
-          <View>
-            <Text className="font-display text-[26px] tracking-[-1px] text-ink">You’re on Plus</Text>
-            <Text className="font-sans text-[13px] text-ink">Trial active · 7 days left</Text>
-          </View>
-          <View className="h-11 w-11 items-center justify-center rounded-full bg-ink">
-            <Icon name="check" size={20} strokeWidth={3} color="#FFE27A" />
-          </View>
-        </View>
-      ) : (
-        <PressableScale pressScale={0.97} onPress={() => router.push('/paywall')} className="relative h-[120px] overflow-hidden rounded-[32px] bg-ink px-5 py-[18px]">
-          <Float style={{ position: 'absolute', right: -20, top: -30 }}>
-            <View className="h-[130px] w-[130px] rounded-full bg-lemon" />
-          </Float>
-          <View className="absolute -bottom-10 right-[60px] h-20 w-20 rounded-full bg-coral" />
-          <View className="max-w-[220px] gap-1">
-            <Text className="font-display text-[30px] leading-[30px] tracking-[-1.3px] text-white">ShiftMate Plus</Text>
-            <Text className="font-sans text-[13px] text-[#CFCFCF]">Unlimited rota scans, leave planner and calendar sync. 7 days free.</Text>
-          </View>
-        </PressableScale>
-      )}
 
       {groups.map((g, gi) => (
         <Animated.View key={g.title} entering={enterUp(500, 100 + gi * 60)} className="gap-2">

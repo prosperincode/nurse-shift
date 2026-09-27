@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { PaintDay } from '@/components/paint-day';
 import { NameField, SalaryCard, WardPicker } from '@/components/profile-fields';
 import { StepDots } from '@/components/step-dots';
 import { OutlineButton, PrimaryButton, CircleButton } from '@/components/ui/buttons';
@@ -18,8 +19,9 @@ import { enterPop, enterRise, enterSlideR, enterUp } from '@/lib/motion';
 import { pula } from '@/lib/money';
 import { monthStats } from '@/lib/rota';
 import { ALL_CODES, SHIFT, type ShiftCode } from '@/lib/shifts';
+import { repeatPainted } from '@/lib/pattern';
 import { useNurseName, usePayRates, useShiftActions } from '@/store/shift-store';
-import { useSetupDraft, useSetupFillId, useUiActions } from '@/store/ui-store';
+import { useSetupDraft, useSetupFillId, useSetupPattern, useUiActions } from '@/store/ui-store';
 
 const SEPT = 8;
 
@@ -27,6 +29,7 @@ export default function Setup() {
   const [step, setStep] = useState(1);
   const name = useNurseName();
   const draft = useSetupDraft();
+  const setupPattern = useSetupPattern();
   const { finishOnboarding, exploreDemo } = useShiftActions();
   const { showToast, celebrate } = useUiActions();
   const { extra } = usePayRates();
@@ -35,7 +38,7 @@ export default function Setup() {
   const holWorked = Object.keys(draft).filter((d) => SHIFT[draft[+d]].work && holidayName(SEPT, +d)).length;
 
   const finish = () => {
-    finishOnboarding(draft);
+    finishOnboarding(draft, setupPattern);
     router.replace('/home');
     celebrate();
     showToast(`Rota saved · welcome, ${name || 'there'}`, 500);
@@ -95,7 +98,7 @@ function StepPaint() {
   const [brush, setBrush] = useState<ShiftCode>('D');
   const draft = useSetupDraft();
   const fillId = useSetupFillId();
-  const { paintSetupDay, clearSetupDraft } = useUiActions();
+  const { paintSetupDay, clearSetupDraft, fillSetupDraft, showToast } = useUiActions();
   // Reference: a scan fill ripples in (.45s, 22ms/day); a single tap pops just that day (.4s).
   const [tap, setTap] = useState<{ d: number; n: number; fillId: number } | null>(null);
   const tapActive = tap?.fillId === fillId;
@@ -103,12 +106,18 @@ function StepPaint() {
     paintSetupDay(d, brush);
     setTap((p) => ({ d, n: (p?.n ?? 0) + 1, fillId }));
   };
+  const autofill = () => {
+    const r = repeatPainted(draft, SEPT);
+    if (!r) return showToast('Paint one full cycle first, off days included');
+    fillSetupDraft(r.map, r.pattern);
+    showToast(`Repeated your ${r.cycle.length}-day cycle`);
+  };
 
   return (
     <Animated.View entering={enterSlideR()} className="gap-3">
       <View>
         <Text className="font-display text-[38px] leading-[40px] tracking-[-1.9px] text-ink">Add September.</Text>
-        <Text className="mt-2 font-sans text-sm text-sub">Scan your paper rota, or pick a colour and tap days.</Text>
+        <Text className="mt-2 font-sans text-sm text-sub">Scan your paper rota, or pick a colour and tap days. Paint one cycle, then Autofill repeats it.</Text>
       </View>
 
       <PressableScale
@@ -163,31 +172,17 @@ function StepPaint() {
               {week.map((d, i) => {
                 if (!d) return <View key={i} className="aspect-square flex-1" />;
                 const k = draft[d];
-                const t = k ? SHIFT[k] : null;
                 const tapped = tapActive && tap.d === d;
                 const pop = tapped ? `t${tap.n}` : !tapActive && fillId && k ? `f${fillId}` : null;
                 return (
                   <Pop key={i} trigger={pop} ms={tapped ? 400 : 450} delay={tapped ? 0 : d * 22} className="aspect-square flex-1">
-                    <PressableScale
+                    <PaintDay
+                      d={d}
+                      code={k}
+                      holiday={!!holidayName(SEPT, d)}
+                      label={`September ${d}${k ? `, ${SHIFT[k].name}` : ''}`}
                       onPress={() => paint(d)}
-                      pressScale={0.88}
-                      haptic
-                      accessibilityLabel={`September ${d}${t ? `, ${t.name}` : ''}`}
-                      className="flex-1 items-center justify-center rounded-[14px]"
-                      style={{ backgroundColor: t?.fill ?? '#F5F2EC' }}
-                    >
-                      <Text className="font-display text-base leading-[18px]" style={{ color: t?.ink ?? '#141414' }}>
-                        {d}
-                      </Text>
-                      <Text className="font-sans-bold text-[8.5px]" style={{ color: t?.ink ?? '#141414' }}>
-                        {t && k !== 'O' ? t.short : ''}
-                      </Text>
-                      {holidayName(SEPT, d) && (
-                        <View className="absolute left-[3px] top-[3px] rounded bg-ink px-[3px]">
-                          <Text className="font-display text-[7px] text-white">PH</Text>
-                        </View>
-                      )}
-                    </PressableScale>
+                    />
                   </Pop>
                 );
               })}
@@ -196,7 +191,18 @@ function StepPaint() {
         </View>
       </View>
 
-      <OutlineButton label="Clear month" onPress={clearSetupDraft} className="h-[46px]" />
+      <View className="flex-row gap-2">
+        <PressableScale
+          onPress={autofill}
+          pressScale={0.96}
+          accessibilityLabel="Autofill the rest of September from the days you've painted"
+          className="h-[46px] flex-1 flex-row items-center justify-center gap-2 rounded-full bg-ink"
+        >
+          <Icon name="repeat" size={16} strokeWidth={2.4} color="#D4F27A" />
+          <Text className="font-sans-bold text-base text-white">Autofill</Text>
+        </PressableScale>
+        <OutlineButton label="Clear month" onPress={clearSetupDraft} className="h-[46px] flex-1" />
+      </View>
     </Animated.View>
   );
 }

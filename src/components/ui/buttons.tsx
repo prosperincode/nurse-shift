@@ -74,7 +74,7 @@ export function Tag({ label, className, textClassName, style }: { label: string;
   );
 }
 
-/** Dark square action tile with a coloured icon (Scan / Book leave / Swap). */
+/** Dark square action tile with a coloured icon (Scan / Book leave / Note). */
 export function ActionTile({ label, icon, color, onPress }: { label: string; icon: IconName; color: string; onPress?: () => void }) {
   return (
     <PressableScale

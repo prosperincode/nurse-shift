@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
+import { Sheet } from '@/components/sheet';
 import { SheetHeader } from '@/components/sheet-header';
 import { Grid } from '@/components/ui/grid';
 import { PressableScale } from '@/components/ui/pressable-scale';
@@ -24,7 +25,7 @@ export default function EditDaySheet() {
   const hol = holidayName(m, d);
 
   return (
-    <View className="gap-3 px-[18px] pb-safe-offset-4 pt-6">
+    <Sheet className="gap-3 px-[18px] pb-safe-offset-4 pt-2">
       <SheetHeader title={fmtShort(m, d)} sub={hol ? `${hol} — working adds ${pula(extra)}, off earns a day back.` : 'Pick what this day is.'} />
       <Grid
         items={ALL_CODES}
@@ -57,6 +58,6 @@ export default function EditDaySheet() {
           );
         }}
       />
-    </View>
+    </Sheet>
   );
 }

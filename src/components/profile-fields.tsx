@@ -4,16 +4,19 @@ import { WARDS } from '@/lib/demo-data';
 import { pula } from '@/lib/money';
 import { useNurseName, usePayRates, useShiftActions, useWard } from '@/store/shift-store';
 
+import { SheetTextInput } from './sheet';
 import { CircleButton } from './ui/buttons';
 import { PressableScale } from './ui/pressable-scale';
 
-export function NameField({ size = 30 }: { size?: number }) {
+/** `inSheet` when rendered inside a `Sheet`, so the sheet can lift the field above the keyboard. */
+export function NameField({ size = 30, inSheet = false }: { size?: number; inSheet?: boolean }) {
   const name = useNurseName();
   const { rename } = useShiftActions();
+  const Input = inSheet ? SheetTextInput : TextInput;
   return (
     <View className="gap-0.5 rounded-[28px] bg-white px-[18px] py-3.5">
       <Text className="font-sans-bold text-xs text-muted">First name</Text>
-      <TextInput
+      <Input
         value={name}
         onChangeText={rename}
         autoCapitalize="words"

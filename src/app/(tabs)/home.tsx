@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Image, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { CrewAvatar } from '@/components/crew-avatar';
 import { HeroCard } from '@/components/home/hero-card';
 import { ScreenScroll } from '@/components/screen-scroll';
 import { ActionTile, CircleButton } from '@/components/ui/buttons';
@@ -10,30 +11,26 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { useNow } from '@/hooks/use-now';
 import { useRotaNav } from '@/hooks/use-rota-nav';
 import { DAY_MS, DOW, YEAR, dayKey, dow, fmtLong, fmtShort, offsetDay, todayRef } from '@/lib/calendar';
+import { crewsOn } from '@/lib/crew';
 import { holidayLabel } from '@/lib/holiday-label';
 import { HOLIDAYS, holidayName } from '@/lib/holidays';
-import { pula } from '@/lib/money';
 import { enterGrowY, enterUp } from '@/lib/motion';
-import { monthStats, nextShift, owedDays, shiftAt } from '@/lib/rota';
+import { monthStats, owedDays, shiftAt } from '@/lib/rota';
 import { SHIFT } from '@/lib/shifts';
-import { useNurseName, usePayRates, usePlus, useRota } from '@/store/shift-store';
+import { useCrews, useNurseName, usePayRates, useRota } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 export default function Home() {
   const now = useNow(60_000);
   const name = useNurseName();
-  const plus = usePlus();
   const rota = useRota();
-  const { salary, extra } = usePayRates();
   const { showToast } = useUiActions();
   const nav = useRotaNav();
   const p = useCountUp('home');
 
   const today = todayRef(now);
   const sep = monthStats(rota, 8);
-  const sepPay = salary + sep.holidaysWorked.length * extra;
   const owed = owedDays(rota).left;
-  const ns = nextShift(rota, now);
 
   return (
     <ScreenScroll>
@@ -51,7 +48,6 @@ export default function Home() {
           </View>
           <PressableScale onPress={() => router.navigate('/you')} accessibilityLabel="Your profile" pressScale={0.88}>
             <Image source={require('@/assets/images/art/avatar.png')} className="h-[46px] w-[46px] rounded-full border-2 border-ink" />
-            {plus && <View className="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full border-2 border-paper bg-lemon" />}
           </PressableScale>
         </View>
       </Animated.View>
@@ -69,15 +65,15 @@ export default function Home() {
             className="h-[134px] justify-between rounded-[30px] bg-lavender px-[18px] py-4"
           >
             <View className="flex-row items-center justify-between">
-              <Text className="font-sans-bold text-[13px] text-ink">Pay in Sept</Text>
+              <Text className="font-sans-bold text-[13px] text-ink">Hours in Sept</Text>
               <View className="rounded-full bg-ink px-[7px] py-0.5">
                 <Text className="font-sans-bold text-[11px] text-lavender">
-                  {sep.holidaysWorked.length ? `+${sep.holidaysWorked.length} holiday` : 'standard'}
+                  {sep.shifts} shifts
                 </Text>
               </View>
             </View>
-            <Text className="font-display text-[29px] leading-[30px] tracking-[-1.5px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
-              {pula(sepPay * p)}
+            <Text className="font-display text-[54px] leading-[50px] tracking-[-3px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
+              {Math.round(sep.hrs * p)}h
             </Text>
           </PressableScale>
         </Animated.View>
@@ -110,7 +106,7 @@ export default function Home() {
               <Animated.View key={o} entering={enterGrowY(600, 250 + o * 50, 1.4, 100)} className="flex-1">
                 <PressableScale
                   pressScale={0.9}
-                  onPress={() => router.push({ pathname: '/shift/[day]', params: { day: dayKey(day.m, day.d) } })}
+                  onPress={() => nav.showDay(day.m, day.d)}
                   accessibilityLabel={`${fmtShort(day.m, day.d)}, ${t.name}${hol ? ', public holiday' : ''}`}
                   className="h-[100px] items-center justify-between rounded-[18px] py-[9px]"
                   style={{
@@ -142,23 +138,57 @@ export default function Home() {
         </View>
       </Animated.View>
 
+      <OnToday now={now} />
+
       <Animated.View entering={enterUp(600, 300)} className="flex-row gap-2">
         <ActionTile label="Scan rota" icon="camera" color="#D4F27A" onPress={() => router.push({ pathname: '/scan', params: { month: '9' } })} />
         <ActionTile label="Book leave" icon="plane" color="#D9D0FF" onPress={nav.bookLeave} />
-        <ActionTile
-          label="Swap"
-          icon="swap"
-          color="#FF6B4A"
-          onPress={() => ns && router.push({ pathname: '/swap', params: { day: dayKey(ns.m, ns.d) } })}
-        />
       </Animated.View>
     </ScreenScroll>
+  );
+}
+
+/** Everyone the nurse follows, with today's shift. Hidden until they follow someone. */
+function OnToday({ now }: { now: number }) {
+  const crews = useCrews();
+  const rota = useRota();
+  const nav = useRotaNav();
+  if (!crews.length) return null;
+  const today = todayRef(now);
+  const mine = shiftAt(rota, today.m, today.d);
+  const list = crewsOn(crews, today.m, today.d);
+  const withMe = SHIFT[mine].work ? list.filter((x) => x.code === mine).length : 0;
+
+  return (
+    <Animated.View entering={enterUp(600, 280)}>
+      <PressableScale
+        pressScale={0.97}
+        onPress={() => nav.showDay(today.m, today.d)}
+        className="gap-3 rounded-[30px] bg-mint-soft p-4"
+      >
+        <View className="flex-row items-center justify-between px-1">
+          <Text className="font-sans-bold text-[13px] text-ink">On today</Text>
+          <Text className="font-sans text-xs text-[#244A3A]">{withMe ? `${withMe} with you` : SHIFT[mine].work ? 'None on with you' : 'You’re off'}</Text>
+        </View>
+        <View className="flex-row flex-wrap gap-x-3 gap-y-2.5">
+          {list.slice(0, 6).map(({ crew, code }) => (
+            <View key={crew.id} className="w-[52px] items-center gap-1" style={{ opacity: SHIFT[code].work ? 1 : 0.45 }}>
+              <CrewAvatar crew={crew} size={42} code={code} />
+              <Text className="font-sans-bold text-[10.5px] text-ink" numberOfLines={1}>
+                {crew.name}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </PressableScale>
+    </Animated.View>
   );
 }
 
 function HolidayCard({ now }: { now: number }) {
   const rota = useRota();
   const { extra } = usePayRates();
+  const nav = useRotaNav();
   const today = todayRef(now);
   const upcoming = HOLIDAYS.find(([m, d]) => new Date(YEAR, m, d, 23).getTime() >= now);
   if (!upcoming) return null;
@@ -173,7 +203,7 @@ function HolidayCard({ now }: { now: number }) {
     <Animated.View entering={enterUp(600, 100)}>
       <PressableScale
         pressScale={0.97}
-        onPress={() => router.push({ pathname: '/shift/[day]', params: { day: dayKey(m, d) } })}
+        onPress={() => nav.showDay(m, d)}
         className="relative gap-2.5 overflow-hidden rounded-[32px] bg-sky px-5 py-[18px]"
       >
         {/* Botswana flag stripe */}

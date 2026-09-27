@@ -24,11 +24,12 @@ SplashScreen.preventAutoHideAsync();
 
 const PAPER = '#F5F2EC';
 
+// Sheets draw themselves (see components/sheet.tsx). Native formSheets are avoided: on Android they
+// take over the window's insets listener, which shrinks the whole app and lifts the tab bar.
 const sheet = {
-  presentation: 'formSheet',
-  sheetGrabberVisible: true,
-  sheetCornerRadius: 40,
-  contentStyle: { backgroundColor: PAPER },
+  presentation: 'transparentModal',
+  animation: 'none',
+  contentStyle: { backgroundColor: 'transparent' },
 } as const;
 
 export default function RootLayout() {
@@ -59,15 +60,14 @@ export default function RootLayout() {
               <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
               <Stack.Screen name="setup" />
               <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-              <Stack.Screen name="shift/[day]" />
               <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: '#0E0E0E' } }} />
-              <Stack.Screen name="paywall" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: '#FFE27A' } }} />
-              <Stack.Screen name="edit-day" options={{ ...sheet, sheetAllowedDetents: 'fitToContents' }} />
-              <Stack.Screen name="swap" options={{ ...sheet, sheetAllowedDetents: 'fitToContents' }} />
-              <Stack.Screen name="note" options={{ ...sheet, sheetAllowedDetents: 'fitToContents' }} />
-              <Stack.Screen name="widget" options={{ ...sheet, sheetAllowedDetents: 'fitToContents' }} />
-              <Stack.Screen name="holidays" options={{ ...sheet, sheetAllowedDetents: [0.9] }} />
-              <Stack.Screen name="profile" options={{ ...sheet, sheetAllowedDetents: [0.9] }} />
+              <Stack.Screen name="edit-day" options={sheet} />
+              <Stack.Screen name="widget" options={sheet} />
+              <Stack.Screen name="holidays" options={sheet} />
+              <Stack.Screen name="profile" options={sheet} />
+              <Stack.Screen name="pattern" options={sheet} />
+              <Stack.Screen name="crews" options={sheet} />
+              <Stack.Screen name="crew" options={sheet} />
             </Stack>
             <Confetti />
             <Toast />

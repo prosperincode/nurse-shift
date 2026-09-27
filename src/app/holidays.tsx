@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { Sheet } from '@/components/sheet';
 import { SheetHeader } from '@/components/sheet-header';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useNow } from '@/hooks/use-now';
@@ -19,7 +20,7 @@ export default function HolidaysSheet() {
   const nav = useRotaNav();
 
   return (
-    <ScrollView contentContainerClassName="gap-2 px-[18px] pb-safe-offset-6 pt-6" nestedScrollEnabled>
+    <Sheet height="90%" className="gap-2 px-[18px] pb-safe-offset-6 pt-2">
       <View className="mb-1">
         <SheetHeader title="Botswana holidays 2026" sub="Worked = extra pay. Off = a day owed back." />
       </View>
@@ -58,6 +59,6 @@ export default function HolidaysSheet() {
           </PressableScale>
         );
       })}
-    </ScrollView>
+    </Sheet>
   );
 }

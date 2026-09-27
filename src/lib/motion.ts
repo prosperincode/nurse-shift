@@ -1,4 +1,4 @@
-import { cubicBezier, Easing, FadeInDown, FadeInRight, Keyframe, withSequence, withTiming, type EasingFunctionFactory } from 'react-native-reanimated';
+import { cubicBezier, Easing, FadeInDown, FadeInRight, Keyframe, withSequence, withTiming, type CSSAnimationProperties, type EasingFunctionFactory } from 'react-native-reanimated';
 
 /**
  * Motion tokens lifted 1:1 from the ShiftMate design reference.
@@ -53,12 +53,17 @@ export const enterPop = (ms: number, bounce: number, delayMs = 0) =>
     .duration(ms)
     .delay(delayMs);
 
-/** `cbFlash` — camera flash that fades straight out (`.5s ease-out`). */
-export const enterFlash = () =>
-  new Keyframe({
-    0: { opacity: 0.95 },
-    100: { opacity: 0, easing: Easing.bezier(0, 0, 0.58, 1) },
-  }).duration(500);
+/**
+ * `cbFlash` — camera flash that fades straight out (`.5s ease-out`).
+ * A CSS animation rather than an `entering` one: it has to hold at 0 afterwards, and an opacity
+ * style on the same view would fight a layout animation.
+ */
+export const flashOut = {
+  animationName: { from: { opacity: 0.95 }, to: { opacity: 0 } },
+  animationDuration: 500,
+  animationTimingFunction: cubicBezier(0, 0, 0.58, 1),
+  animationFillMode: 'forwards',
+} satisfies CSSAnimationProperties;
 
 /** `cbGrowY` — grows up from the bottom edge. Scale is paired with a translate so the origin stays at the bottom. */
 export const enterGrowY = (ms: number, delayMs: number, bounce: number, height: number) =>
@@ -78,6 +83,9 @@ export function popTo(ms: number, bounce: number, from = POP_FROM) {
     withTiming(1, { duration: ms * (1 - POP_SPLIT), easing }),
   );
 }
+
+/** Roughly how long a sheet or modal takes to slide away — changes made after it land in view. */
+export const DISMISS_MS = 350;
 
 /** Press feedback: the reference's `transition: transform .15s` (ease). */
 export const PRESS = { duration: 150, easing: EASE } as const;
