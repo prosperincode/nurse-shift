@@ -1,0 +1,329 @@
+import { router } from 'expo-router';
+import { Image, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+import { ScreenScroll } from '@/components/screen-scroll';
+import { CircleButton } from '@/components/ui/buttons';
+import { Grid } from '@/components/ui/grid';
+import { Icon } from '@/components/ui/icon';
+import { Pop } from '@/components/ui/pop';
+import { PressableScale } from '@/components/ui/pressable-scale';
+import { useNow } from '@/hooks/use-now';
+import { DOW_LETTER, MONTH_NAMES, dayKey, fmtLong, monthWeeks, todayRef } from '@/lib/calendar';
+import { MONTHS } from '@/lib/demo-data';
+import { css, enterPop, enterRise, enterUp } from '@/lib/motion';
+import { holidayName } from '@/lib/holidays';
+import { pula } from '@/lib/money';
+import { annualLeaveLeft, monthStats, owedDays, shiftAt } from '@/lib/rota';
+import { ANNUAL_LEAVE_DAYS, LEAVE_CODES, SHIFT, type ShiftCode } from '@/lib/shifts';
+import { usePayRates, useRota, useShiftActions, useWard } from '@/store/shift-store';
+import { useLeaveMode, useLeaveType, useRotaMonthIdx, useRotaSel, useRotaSelTick, useUiActions } from '@/store/ui-store';
+
+export default function RotaTab() {
+  const rota = useRota();
+  const idx = useRotaMonthIdx();
+  const leaveMode = useLeaveMode();
+  const { showRotaMonth, toggleLeaveMode } = useUiActions();
+
+  const m = MONTHS[idx];
+  const map = rota[m];
+  const st = monthStats(rota, m);
+  const setMonth = (i: number) => {
+    if (i < 0 || i >= MONTHS.length) return;
+    showRotaMonth(i, { m: MONTHS[i], d: MONTHS[i] === 8 ? 27 : 1 });
+  };
+  const scan = () => router.push({ pathname: '/scan', params: { month: String(map ? 9 : m) } });
+
+  return (
+    <ScreenScroll>
+      <Animated.View entering={enterUp(500)} className="flex-row items-end justify-between px-1 pt-1">
+        <View className="min-w-0 flex-1">
+          <Text className="font-sans-bold text-[13px] text-muted" numberOfLines={1}>
+            {map ? `${st.shifts} shifts · ${st.hrs}h${st.holidaysWorked.length ? ` · ${st.holidaysWorked.length} holiday worked` : ''}` : '2026'}
+          </Text>
+          <Text className="font-display text-[40px] leading-[44px] tracking-[-2.2px] text-ink" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+            {MONTH_NAMES[m]}
+          </Text>
+        </View>
+        <View className="flex-row gap-1.5 pb-1">
+          <CircleButton icon="camera" label="Scan a paper rota" dark size={42} iconColor="#D4F27A" onPress={scan} />
+          <CircleButton icon="chevL" label="Previous month" size={42} disabled={idx === 0} onPress={() => setMonth(idx - 1)} />
+          <CircleButton icon="chevR" label="Next month" size={42} disabled={idx === MONTHS.length - 1} onPress={() => setMonth(idx + 1)} />
+        </View>
+      </Animated.View>
+
+      {!map ? (
+        <EmptyMonth m={m} onScan={scan} />
+      ) : (
+        <View className="gap-3">
+          <PressableScale
+            onPress={toggleLeaveMode}
+            pressScale={0.96}
+            className="h-[46px] items-center justify-center rounded-full border-2 border-dashed border-ink"
+            style={{ backgroundColor: leaveMode ? '#141414' : '#FFFFFF' }}
+          >
+            <Text className="font-sans-bold text-sm" style={{ color: leaveMode ? '#FFFFFF' : '#141414' }}>
+              {leaveMode ? 'Done booking leave' : '+ Book leave or owed day'}
+            </Text>
+          </PressableScale>
+          {leaveMode && <LeavePanel />}
+          <MonthGrid m={m} />
+          <Legend m={m} />
+          <SelectedDay />
+        </View>
+      )}
+    </ScreenScroll>
+  );
+}
+
+function EmptyMonth({ m, onScan }: { m: number; onScan: () => void }) {
+  const { startBlankMonth } = useShiftActions();
+  const { showToast } = useUiActions();
+  return (
+    <Animated.View entering={enterUp(500, 50)} className="relative min-h-[440px] gap-2.5 overflow-hidden rounded-[34px] bg-peach p-[22px]">
+      <View className="absolute -bottom-[60px] -right-[60px] h-[280px] w-[280px] rounded-full bg-peach-deep" />
+      <Animated.View entering={enterRise(800, 150, 1.3)} className="absolute -right-2.5 bottom-0">
+        <Image source={require('@/assets/images/art/nurse-b.png')} accessibilityLabel="Nurse illustration" className="h-[268px] w-[230px]" resizeMode="contain" />
+      </Animated.View>
+      <View className="self-start rounded-full bg-ink px-3 py-1.5">
+        <Text className="font-sans-bold text-xs text-white">NOT IN YET</Text>
+      </View>
+      <Text className="font-display text-[38px] leading-[38px] tracking-[-1.9px] text-ink">
+        {MONTH_NAMES[m]}’s rota{'\n'}isn’t here yet.
+      </Text>
+      <Text className="max-w-[220px] font-sans text-sm leading-5 text-ink">
+        Got the paper copy from your ward? Snap it and we’ll fill the whole month in.
+      </Text>
+      <View className="mt-auto max-w-[190px] gap-2">
+        <PressableScale onPress={onScan} className="h-[54px] flex-row items-center justify-center gap-2 rounded-full bg-ink" style={{ boxShadow: '0 0 0 6px rgba(212,242,122,0.45)' }}>
+          <Icon name="camera" size={18} strokeWidth={2.2} color="#D4F27A" />
+          <Text className="font-sans-bold text-[14.5px] text-white">Scan rota</Text>
+        </PressableScale>
+        <PressableScale
+          onPress={() => {
+            startBlankMonth(m);
+            showToast(`Blank ${MONTH_NAMES[m]} ready — tap a day`);
+          }}
+          className="h-[50px] items-center justify-center rounded-full bg-white"
+        >
+          <Text className="font-sans-bold text-sm text-ink">Paint it myself</Text>
+        </PressableScale>
+      </View>
+    </Animated.View>
+  );
+}
+
+function LeavePanel() {
+  const rota = useRota();
+  const leaveType = useLeaveType();
+  const { chooseLeaveType } = useUiActions();
+  return (
+    <Animated.View entering={enterPop(450, 1.4)} className="gap-2.5 rounded-[26px] bg-white p-3.5">
+      <View className="flex-row flex-wrap gap-1.5">
+        {LEAVE_CODES.map((k) => {
+          const t = SHIFT[k];
+          const on = k === leaveType;
+          return (
+            <PressableScale
+              key={k}
+              onPress={() => chooseLeaveType(k)}
+              accessibilityState={{ selected: on }}
+              className="h-9 justify-center rounded-full px-3"
+              raise={{ y: on ? -2 : 0 }}
+              style={{ backgroundColor: t.fill, boxShadow: on ? '0 0 0 2px #FFFFFF, 0 0 0 4px #141414' : undefined }}
+            >
+              <Text className="font-sans-bold text-[12.5px]" style={{ color: t.ink }}>
+                {t.name}
+              </Text>
+            </PressableScale>
+          );
+        })}
+      </View>
+      <Text className="font-sans text-[12.5px] text-sub">
+        Annual {annualLeaveLeft(rota)} of {ANNUAL_LEAVE_DAYS} left · Owed days {owedDays(rota).left} · Tap days to add, tap again to clear
+      </Text>
+    </Animated.View>
+  );
+}
+
+function MonthGrid({ m }: { m: number }) {
+  const rota = useRota();
+  const sel = useRotaSel();
+  const leaveMode = useLeaveMode();
+  const leaveType = useLeaveType();
+  const now = useNow(60_000);
+  const today = todayRef(now);
+  const { setDay } = useShiftActions();
+  const { selectRotaDay, showToast } = useUiActions();
+
+  const tap = (d: number, k: ShiftCode) => {
+    if (leaveMode) {
+      const owed = owedDays(rota).left;
+      if (k === leaveType) setDay(m, d, 'O');
+      else {
+        if (leaveType === 'OD' && owed <= 0) return showToast('No owed days left to book');
+        setDay(m, d, leaveType);
+        if (leaveType === 'OD') showToast(`Owed day booked · ${owed - 1} left`);
+      }
+    }
+    selectRotaDay({ m, d });
+  };
+
+  return (
+    <View className="gap-[5px]">
+      <View className="flex-row gap-[5px] px-0.5">
+        {DOW_LETTER.map((d, i) => (
+          <Text key={i} className="flex-1 text-center font-sans-bold text-[11px] text-muted">
+            {d}
+          </Text>
+        ))}
+      </View>
+      {monthWeeks(m).map((week, w) => (
+        <View key={`${m}-${w}`} className="flex-row gap-[5px]">
+          {week.map((d, i) => {
+            if (!d) return <View key={i} className="aspect-square flex-1" />;
+            const k = shiftAt(rota, m, d);
+            const t = SHIFT[k];
+            const selected = sel.m === m && sel.d === d;
+            const isToday = today.m === m && today.d === d;
+            const hol = !!holidayName(m, d);
+            return (
+              <Animated.View key={i} entering={enterUp(400, d * 12)} className="aspect-square flex-1">
+                <Pop trigger={k} className="flex-1">
+                  <PressableScale
+                    onPress={() => tap(d, k)}
+                    pressScale={0.9}
+                    raise={{ scale: selected ? 1.06 : 1 }}
+                    accessibilityLabel={`${fmtLong(m, d)}, ${t.name}${hol ? ', public holiday' : ''}`}
+                    accessibilityState={{ selected }}
+                    className="flex-1 items-center justify-center rounded-[15px]"
+                    style={{
+                      backgroundColor: t.fill,
+                      boxShadow: selected ? '0 0 0 2.5px #F5F2EC, 0 0 0 5px #141414' : undefined,
+                      transitionProperty: 'backgroundColor',
+                      transitionDuration: 300,
+                      transitionTimingFunction: css.ease,
+                    }}
+                  >
+                    <Text className="font-display text-[17px] leading-[19px]" style={{ color: t.ink }}>
+                      {d}
+                    </Text>
+                    <Text className="mt-0.5 font-sans-bold text-[8px]" style={{ color: t.ink }} numberOfLines={1}>
+                      {k === 'O' ? '' : t.short}
+                    </Text>
+                    {isToday && <View className="absolute right-[5px] top-[5px] h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.ink }} />}
+                    {hol && (
+                      <View className="absolute left-[3px] top-[3px] rounded border border-ink bg-sky px-[3px]">
+                        <Text className="font-display text-[7px] text-ink">PH</Text>
+                      </View>
+                    )}
+                  </PressableScale>
+                </Pop>
+              </Animated.View>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Legend({ m }: { m: number }) {
+  const rota = useRota();
+  const st = monthStats(rota, m);
+  const codes = (['D', 'N', ...LEAVE_CODES] as ShiftCode[]).filter((k) => st.count[k]);
+  return (
+    <View className="flex-row flex-wrap gap-1.5">
+      {codes.map((k) => (
+        <View key={k} className="rounded-full px-[11px] py-1.5" style={{ backgroundColor: SHIFT[k].fill }}>
+          <Text className="font-sans-bold text-xs" style={{ color: SHIFT[k].ink }}>
+            {SHIFT[k].short} ×{st.count[k]}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const QUICK: { k: ShiftCode | 'L'; label: string }[] = [
+  { k: 'D', label: 'Day' },
+  { k: 'N', label: 'Night' },
+  { k: 'O', label: 'Off' },
+  { k: 'L', label: 'Leave…' },
+];
+
+function SelectedDay() {
+  const rota = useRota();
+  const sel = useRotaSel();
+  const tick = useRotaSelTick();
+  const ward = useWard();
+  const { extra } = usePayRates();
+  const { setDay } = useShiftActions();
+  const { selectRotaDay, showToast } = useUiActions();
+
+  const k = shiftAt(rota, sel.m, sel.d);
+  const t = SHIFT[k];
+  const hol = holidayName(sel.m, sel.d);
+  const key = dayKey(sel.m, sel.d);
+  const right = t.work ? (hol ? `+${pula(extra)}` : '12h') : k === 'O' && hol ? '+1 owed' : '';
+
+  return (
+    <Pop trigger={tick} ms={400} bounce={1.25}>
+      <View className="gap-3.5 rounded-[30px] bg-ink p-[18px]">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="font-sans-medium text-[13px] text-smoke">{fmtLong(sel.m, sel.d)}</Text>
+          <PressableScale
+            onPress={() => router.push({ pathname: '/shift/[day]', params: { day: key } })}
+            className="flex-row items-center gap-1 rounded-full bg-lemon px-3 py-1.5"
+          >
+            <Text className="font-sans-bold text-xs text-ink">Details</Text>
+            <Icon name="arrowR" size={13} strokeWidth={2.8} />
+          </PressableScale>
+        </View>
+        {hol && (
+          <View className="self-start rounded-full bg-sky px-[11px] py-[5px]">
+            <Text className="font-sans-bold text-xs text-ink">{hol} · public holiday</Text>
+          </View>
+        )}
+        <View className="flex-row items-end justify-between gap-2.5">
+          <View className="min-w-0 shrink">
+            <Text className="font-display text-3xl leading-8 tracking-[-1.2px] text-white">{t.work ? t.time : t.name}</Text>
+            <Text className="mt-[5px] font-sans text-[13px] text-smoke">
+              {t.work ? `${t.name} · ${ward} · 12h` : k === 'O' ? (hol ? 'Off on a holiday' : 'Rest day') : 'Leave'}
+            </Text>
+          </View>
+          {!!right && <Text className="font-display text-[26px] tracking-[-0.8px] text-lime">{right}</Text>}
+        </View>
+        <Grid
+          items={QUICK}
+          cols={4}
+          gap={6}
+          render={({ k: q, label }) => {
+            const on = q === 'L' ? !!t.leave : q === k;
+            const fill = q === 'L' ? '#9B87F5' : q === 'O' ? '#2A2A2A' : SHIFT[q].fill;
+            const ink = q === 'L' ? '#FFFFFF' : q === 'O' ? '#BDBDBD' : SHIFT[q].ink;
+            return (
+              <PressableScale
+                pressScale={0.88}
+                accessibilityState={{ selected: on }}
+                onPress={() => {
+                  if (q === 'L') return router.push({ pathname: '/edit-day', params: { day: key } });
+                  if (q === k) return;
+                  setDay(sel.m, sel.d, q);
+                  selectRotaDay(sel);
+                  showToast(`${SHIFT[q].name} saved${hol ? (SHIFT[q].work ? ` · +${pula(extra)} holiday pay` : ' · 1 day owed') : ''}`);
+                }}
+                className="h-11 items-center justify-center rounded-[14px]"
+                style={{ backgroundColor: fill, boxShadow: on ? '0 0 0 2px #141414, 0 0 0 4px #FFFFFF' : undefined }}
+              >
+                <Text className="font-sans-bold text-[12.5px]" style={{ color: ink }}>
+                  {label}
+                </Text>
+              </PressableScale>
+            );
+          }}
+        />
+      </View>
+    </Pop>
+  );
+}

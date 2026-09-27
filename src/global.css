@@ -1,9 +1,44 @@
-:root {
-  --font-display:
-    Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
-    Segoe UI Symbol, Noto Color Emoji;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-  --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
+@import 'tailwindcss';
+@import 'uniwind';
+
+@theme {
+  /* Surfaces & ink */
+  --color-ink: #141414;
+  --color-paper: #f5f2ec;
+  --color-sand: #e3ded4;
+  --color-stone: #eae5dc;
+  --color-line: #d2ccc0;
+  --color-hair: #f0ece4;
+  --color-muted: #8a857c;
+  --color-sub: #5e5a52;
+  --color-faint: #a39e94;
+  --color-smoke: #bdbdbd;
+  --color-night: #0e0e0e;
+  --color-coal: #2a2a2a;
+
+  /* Brand blocks */
+  --color-coral: #ff6b4a;
+  --color-coral-soft: #ff8c70;
+  --color-peach: #ffd7cc;
+  --color-peach-deep: #ffbca8;
+  --color-sun: #ffc53d;
+  --color-butter: #ffe9a8;
+  --color-lemon: #ffe27a;
+  --color-lilac: #9b87f5;
+  --color-lavender: #d9d0ff;
+  --color-lavender-deep: #c4b8ff;
+  --color-sky: #75aadb;
+  --color-ice: #bfe3ff;
+  --color-lime: #d4f27a;
+  --color-lime-deep: #c2e35c;
+  --color-mint: #3ccb8a;
+  --color-mint-soft: #d5f5e6;
+  --color-danger: #d8391a;
+
+  /* Type — React Native needs one concrete family per weight */
+  --font-sans: 'DMSans_400Regular';
+  --font-sans-medium: 'DMSans_500Medium';
+  --font-sans-bold: 'DMSans_700Bold';
+  --font-display: 'BricolageGrotesque_800ExtraBold';
+  --font-display-bold: 'BricolageGrotesque_700Bold';
 }
