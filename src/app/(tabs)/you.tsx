@@ -13,7 +13,7 @@ import { enterUp } from '@/lib/motion';
 import { patternLabel } from '@/lib/pattern';
 import { annualLeaveLeft, owedDays } from '@/lib/rota';
 import { ANNUAL_LEAVE_DAYS } from '@/lib/shifts';
-import { useCrews, useNurseName, usePattern, usePayRates, usePrefs, useRota, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
+import { useNurseName, usePattern, usePayRates, usePrefs, useRota, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 type Row = { title: string; sub: string; dot?: string; danger?: boolean; onPress?: () => void; toggle?: keyof Prefs };
@@ -24,7 +24,6 @@ export default function YouTab() {
   const prefs = usePrefs();
   const rota = useRota();
   const pattern = usePattern();
-  const crews = useCrews();
   const { salary, extra, multiplier } = usePayRates();
   const { togglePref, restartOnboarding } = useShiftActions();
   const { showToast } = useUiActions();
@@ -49,17 +48,6 @@ export default function YouTab() {
           onPress: () => router.push('/pattern'),
         },
         { title: 'Scan a paper rota', sub: 'Fill a whole month from a photo', dot: '#D4F27A', onPress: () => router.push({ pathname: '/scan', params: { month: '9' } }) },
-      ],
-    },
-    {
-      title: 'YOUR WARD',
-      rows: [
-        {
-          title: 'People & teams',
-          sub: crews.length ? `Following ${crews.length} · ${crews.slice(0, 3).map((c) => c.name).join(', ')}${crews.length > 3 ? '…' : ''}` : 'See who’s on with you each day',
-          dot: '#D5F5E6',
-          onPress: () => router.push('/crews'),
-        },
       ],
     },
     {

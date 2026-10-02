@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { Image, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { CrewAvatar } from '@/components/crew-avatar';
 import { HeroCard } from '@/components/home/hero-card';
 import { ScreenScroll } from '@/components/screen-scroll';
 import { ActionTile, CircleButton } from '@/components/ui/buttons';
@@ -11,13 +10,12 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { useNow } from '@/hooks/use-now';
 import { useRotaNav } from '@/hooks/use-rota-nav';
 import { DAY_MS, DOW, YEAR, dayKey, dow, fmtLong, fmtShort, offsetDay, todayRef } from '@/lib/calendar';
-import { crewsOn } from '@/lib/crew';
 import { holidayLabel } from '@/lib/holiday-label';
 import { HOLIDAYS, holidayName } from '@/lib/holidays';
 import { enterGrowY, enterUp } from '@/lib/motion';
 import { monthStats, owedDays, shiftAt } from '@/lib/rota';
 import { SHIFT } from '@/lib/shifts';
-import { useCrews, useNurseName, usePayRates, useRota } from '@/store/shift-store';
+import { useNurseName, usePayRates, useRota } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 export default function Home() {
@@ -138,50 +136,11 @@ export default function Home() {
         </View>
       </Animated.View>
 
-      <OnToday now={now} />
-
       <Animated.View entering={enterUp(600, 300)} className="flex-row gap-2">
         <ActionTile label="Scan rota" icon="camera" color="#D4F27A" onPress={() => router.push({ pathname: '/scan', params: { month: '9' } })} />
         <ActionTile label="Book leave" icon="plane" color="#D9D0FF" onPress={nav.bookLeave} />
       </Animated.View>
     </ScreenScroll>
-  );
-}
-
-/** Everyone the nurse follows, with today's shift. Hidden until they follow someone. */
-function OnToday({ now }: { now: number }) {
-  const crews = useCrews();
-  const rota = useRota();
-  const nav = useRotaNav();
-  if (!crews.length) return null;
-  const today = todayRef(now);
-  const mine = shiftAt(rota, today.m, today.d);
-  const list = crewsOn(crews, today.m, today.d);
-  const withMe = SHIFT[mine].work ? list.filter((x) => x.code === mine).length : 0;
-
-  return (
-    <Animated.View entering={enterUp(600, 280)}>
-      <PressableScale
-        pressScale={0.97}
-        onPress={() => nav.showDay(today.m, today.d)}
-        className="gap-3 rounded-[30px] bg-mint-soft p-4"
-      >
-        <View className="flex-row items-center justify-between px-1">
-          <Text className="font-sans-bold text-[13px] text-ink">On today</Text>
-          <Text className="font-sans text-xs text-[#244A3A]">{withMe ? `${withMe} with you` : SHIFT[mine].work ? 'None on with you' : 'You’re off'}</Text>
-        </View>
-        <View className="flex-row flex-wrap gap-x-3 gap-y-2.5">
-          {list.slice(0, 6).map(({ crew, code }) => (
-            <View key={crew.id} className="w-[52px] items-center gap-1" style={{ opacity: SHIFT[code].work ? 1 : 0.45 }}>
-              <CrewAvatar crew={crew} size={42} code={code} />
-              <Text className="font-sans-bold text-[10.5px] text-ink" numberOfLines={1}>
-                {crew.name}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </PressableScale>
-    </Animated.View>
   );
 }
 

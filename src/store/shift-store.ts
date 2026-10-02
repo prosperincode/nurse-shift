@@ -6,7 +6,6 @@ import { immer } from 'zustand/middleware/immer';
 import { useShallow } from 'zustand/react/shallow';
 
 import { daysIn } from '@/lib/calendar';
-import { crewRota, type Crew } from '@/lib/crew';
 import { demoRota, SEPTEMBER_DEMO, type MonthRota, type Rota } from '@/lib/demo-data';
 import { payRates } from '@/lib/money';
 import { ownedMonths, patternAt, resolveRota, type RotaPattern } from '@/lib/pattern';
@@ -24,8 +23,6 @@ type Data = {
   /** The nurse's own entries. With a pattern, these are overrides on top of it. */
   rota: Rota;
   pattern: RotaPattern | null;
-  /** Teams and colleagues whose rotas the nurse follows. */
-  crews: Crew[];
   prefs: Prefs;
 };
 
@@ -48,16 +45,10 @@ type ShiftState = Data & {
     lowerSalary: () => void;
     chooseHolidayMultiplier: (v: HolidayMultiplier) => void;
     togglePref: (k: keyof Prefs) => void;
-    /** Adds, or restores at `index` (for Undo). */
-    addCrews: (crews: Crew[], index?: number) => void;
-    updateCrew: (id: string, patch: Partial<Omit<Crew, 'id'>>) => void;
-    removeCrew: (id: string) => void;
-    setCrewDay: (id: string, m: number, d: number, code: ShiftCode) => void;
-    startCrewMonth: (id: string, m: number) => void;
   };
 };
 
-const CURRENT_VERSION = 3;
+const CURRENT_VERSION = 4;
 const SALARY_STEP = 250;
 const SEPT = 8;
 
@@ -76,7 +67,6 @@ const initialData = (): Data => ({
   holidayMultiplier: 2,
   rota: demoRota(),
   pattern: null,
-  crews: [],
   prefs: { cal: true, notif: true, remind: true },
 });
 
@@ -169,33 +159,6 @@ const useShiftStore = create<ShiftState>()(
           set((s) => {
             s.prefs[k] = !s.prefs[k];
           }),
-        addCrews: (crews, index) =>
-          set((s) => {
-            s.crews.splice(index ?? s.crews.length, 0, ...crews);
-          }),
-        updateCrew: (id, patch) =>
-          set((s) => {
-            const c = s.crews.find((x) => x.id === id);
-            if (c) Object.assign(c, patch);
-          }),
-        removeCrew: (id) =>
-          set((s) => {
-            s.crews = s.crews.filter((x) => x.id !== id);
-          }),
-        setCrewDay: (id, m, d, code) =>
-          set((s) => {
-            const c = s.crews.find((x) => x.id === id);
-            if (!c) return;
-            const mp = c.rota[m] ?? (c.rota[m] = {});
-            // Without a pattern, a blank is already a rest day; with one, Off has to be written to hold it back.
-            if (code === 'O' && !c.pattern) delete mp[d];
-            else mp[d] = code;
-          }),
-        startCrewMonth: (id, m) =>
-          set((s) => {
-            const c = s.crews.find((x) => x.id === id);
-            if (c) c.rota[m] ??= {};
-          }),
       },
     })),
     {
@@ -204,8 +167,8 @@ const useShiftStore = create<ShiftState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: ({ actions: _actions, ...data }) => data,
       migrate: (persisted) => {
-        // v3 dropped shift notes and the Plus subscription.
-        const { notes: _notes, plus: _plus, ...data } = persisted as Partial<Data> & { notes?: unknown; plus?: unknown };
+        // v3 dropped shift notes and the Plus subscription; v4 dropped followed teams and people.
+        const { notes: _notes, plus: _plus, crews: _crews, ...data } = persisted as Partial<Data> & { notes?: unknown; plus?: unknown; crews?: unknown };
         return { ...initialData(), ...data };
       },
     },
@@ -230,13 +193,6 @@ export const useRota = () => useShiftStore(selectRota);
 export const usePattern = () => useShiftStore((s) => s.pattern);
 /** Months a newly applied pattern would clash with. */
 export const useOwnedMonths = () => useShiftStore(useShallow((s) => ownedMonths(s.rota, s.pattern)));
-export const useCrews = () => useShiftStore((s) => s.crews);
-export const useCrew = (id: string | null | undefined) => useShiftStore((s) => (id ? s.crews.find((c) => c.id === id) : undefined));
-/** A crew's rota as it shows — their entries over their pattern. */
-export const useCrewRota = (id: string | null | undefined) => {
-  const crew = useCrew(id);
-  return crew ? crewRota(crew) : null;
-};
 export const usePrefs = () => useShiftStore((s) => s.prefs);
 export const useShiftActions = () => useShiftStore((s) => s.actions);
 

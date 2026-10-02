@@ -17,10 +17,6 @@ type UiState = {
   rotaSelTick: number;
   leaveMode: boolean;
   leaveType: ShiftCode;
-  /** Whose rota the Rota tab shows: a tracked crew's id, or null for the nurse's own. */
-  rotaLens: string | null;
-  /** While viewing a crew, fade the days that don't line up with the nurse's. */
-  compare: boolean;
   setupDraft: MonthRota;
   setupFillId: number;
   /** Repeating pattern chosen during setup; saved with the rota on finish. */
@@ -34,8 +30,6 @@ type UiState = {
     chooseLeaveType: (type: ShiftCode) => void;
     toggleLeaveMode: () => void;
     stopBookingLeave: () => void;
-    viewRotaOf: (crewId: string | null) => void;
-    toggleCompare: () => void;
     paintSetupDay: (d: number, brush: ShiftCode) => void;
     fillSetupDraft: (map: MonthRota, pattern?: RotaPattern | null) => void;
     clearSetupDraft: () => void;
@@ -53,8 +47,6 @@ const useUiStore = create<UiState>()(
     rotaSelTick: 0,
     leaveMode: false,
     leaveType: 'AL',
-    rotaLens: null,
-    compare: false,
     setupDraft: {},
     setupFillId: 0,
     setupPattern: null,
@@ -86,7 +78,6 @@ const useUiStore = create<UiState>()(
         set((s) => {
           s.leaveMode = true;
           s.leaveType = type;
-          s.rotaLens = null;
         }),
       chooseLeaveType: (type) =>
         set((s) => {
@@ -99,16 +90,6 @@ const useUiStore = create<UiState>()(
       stopBookingLeave: () =>
         set((s) => {
           s.leaveMode = false;
-        }),
-      viewRotaOf: (crewId) =>
-        set((s) => {
-          s.rotaLens = crewId;
-          if (crewId) s.leaveMode = false;
-          s.rotaSelTick++;
-        }),
-      toggleCompare: () =>
-        set((s) => {
-          s.compare = !s.compare;
         }),
       paintSetupDay: (d, brush) =>
         set((s) => {
@@ -137,8 +118,6 @@ export const useRotaSel = () => useUiStore((s) => s.rotaSel);
 export const useRotaSelTick = () => useUiStore((s) => s.rotaSelTick);
 export const useLeaveMode = () => useUiStore((s) => s.leaveMode);
 export const useLeaveType = () => useUiStore((s) => s.leaveType);
-export const useRotaLens = () => useUiStore((s) => s.rotaLens);
-export const useCompare = () => useUiStore((s) => s.compare);
 export const useSetupDraft = () => useUiStore((s) => s.setupDraft);
 export const useSetupFillId = () => useUiStore((s) => s.setupFillId);
 export const useSetupPattern = () => useUiStore((s) => s.setupPattern);

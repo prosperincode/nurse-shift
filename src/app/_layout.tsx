@@ -66,8 +66,6 @@ export default function RootLayout() {
               <Stack.Screen name="holidays" options={sheet} />
               <Stack.Screen name="profile" options={sheet} />
               <Stack.Screen name="pattern" options={sheet} />
-              <Stack.Screen name="crews" options={sheet} />
-              <Stack.Screen name="crew" options={sheet} />
             </Stack>
             <Confetti />
             <Toast />
