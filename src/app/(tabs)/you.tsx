@@ -7,13 +7,13 @@ import { Icon } from '@/components/ui/icon';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Toggle } from '@/components/ui/toggle';
 import { useRotaNav } from '@/hooks/use-rota-nav';
+import { useNow } from '@/hooks/use-now';
 import { HOLIDAYS } from '@/lib/holidays';
+import { fmtDays } from '@/lib/leave';
 import { pula } from '@/lib/money';
 import { enterUp } from '@/lib/motion';
 import { patternLabel } from '@/lib/pattern';
-import { annualLeaveLeft, owedDays } from '@/lib/rota';
-import { ANNUAL_LEAVE_DAYS } from '@/lib/shifts';
-import { useNurseName, usePattern, usePayRates, usePrefs, useRota, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
+import { useLeaveSummary, useNurseName, usePattern, usePayRates, usePrefs, useShiftActions, useWard, type Prefs } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 type Row = { title: string; sub: string; dot?: string; danger?: boolean; onPress?: () => void; toggle?: keyof Prefs };
@@ -22,9 +22,11 @@ export default function YouTab() {
   const name = useNurseName();
   const ward = useWard();
   const prefs = usePrefs();
-  const rota = useRota();
+  const now = useNow(60_000);
+  const lv = useLeaveSummary(now);
   const pattern = usePattern();
-  const { salary, extra, multiplier } = usePayRates();
+  const { basis, salary, hourly, extra, multiplier } = usePayRates();
+  const payLine = basis === 'monthly' ? `${pula(salary)} / month` : `${pula(hourly)} / hour`;
   const { togglePref, restartOnboarding } = useShiftActions();
   const { showToast } = useUiActions();
   const nav = useRotaNav();
@@ -38,16 +40,16 @@ export default function YouTab() {
     {
       title: 'PAY & DAYS',
       rows: [
-        { title: 'Salary & holiday pay', sub: `${pula(salary)} / month · +${pula(extra)} per holiday worked`, dot: '#D9D0FF', onPress: () => router.push('/profile') },
+        { title: 'Pay & holiday rate', sub: `${payLine} · +${pula(extra)} per holiday shift`, dot: '#D9D0FF', onPress: () => router.push('/profile') },
         { title: 'Public holidays', sub: `Botswana · ${HOLIDAYS.length} in 2026`, dot: '#75AADB', onPress: () => router.push('/holidays') },
-        { title: 'Leave & owed days', sub: `Annual ${annualLeaveLeft(rota)} of ${ANNUAL_LEAVE_DAYS} left · Owed ${owedDays(rota).left}`, dot: '#9B87F5', onPress: nav.bookLeave },
+        { title: 'Leave balances', sub: `Annual ${fmtDays(lv.annual.now)} · Owed ${lv.owed.now} · Sick ${lv.days.SL.taken} this year`, dot: '#9B87F5', onPress: () => router.push('/balances') },
         {
           title: 'Repeating pattern',
           sub: pattern ? `${patternLabel(pattern.cycle)} · edit or clear` : 'Not set · 4 on 4 off, or build your own',
           dot: '#FF6B4A',
           onPress: () => router.push('/pattern'),
         },
-        { title: 'Scan a paper rota', sub: 'Fill a whole month from a photo', dot: '#D4F27A', onPress: () => router.push({ pathname: '/scan', params: { month: '9' } }) },
+        { title: 'Scan a paper rota', sub: 'Fill a whole month from a photo', dot: '#D4F27A', onPress: () => nav.scan() },
       ],
     },
     {
@@ -90,7 +92,7 @@ export default function YouTab() {
             </Text>
             <Text className="font-sans-bold text-[13px] text-ink">Registered Nurse · {ward}</Text>
             <Text className="font-sans text-[12.5px] text-ink">
-              {pula(salary)} / month · holidays {multiplier}×
+              {payLine} · holidays {multiplier}×
             </Text>
           </View>
           <View className="rounded-full bg-ink px-[13px] py-[7px]">

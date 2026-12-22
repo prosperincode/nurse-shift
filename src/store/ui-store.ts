@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
-import type { DayRef } from '@/lib/calendar';
-import type { MonthRota } from '@/lib/demo-data';
+import { todayRef, type DayRef } from '@/lib/calendar';
+import { currentRotaMonth, MONTHS, type MonthRota } from '@/lib/demo-data';
 import type { RotaPattern } from '@/lib/pattern';
 import type { ShiftCode } from '@/lib/shifts';
 
@@ -38,12 +38,16 @@ type UiState = {
 
 let toastSeq = 0;
 
+// The Rota tab opens on today, or the first day of the nearest tracked month.
+const openM = currentRotaMonth(Date.now());
+const openD = todayRef(Date.now()).m === openM ? todayRef(Date.now()).d : 1;
+
 const useUiStore = create<UiState>()(
   immer((set) => ({
     toast: null,
     confettiId: 0,
-    rotaMonthIdx: 2,
-    rotaSel: { m: 8, d: 27 },
+    rotaMonthIdx: MONTHS.indexOf(openM),
+    rotaSel: { m: openM, d: openD },
     rotaSelTick: 0,
     leaveMode: false,
     leaveType: 'AL',

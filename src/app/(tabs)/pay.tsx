@@ -5,108 +5,160 @@ import Animated from 'react-native-reanimated';
 
 import { ScreenScroll } from '@/components/screen-scroll';
 import { Bar } from '@/components/ui/bar';
+import { CircleButton } from '@/components/ui/buttons';
 import { Grid } from '@/components/ui/grid';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Segmented } from '@/components/ui/segmented';
-import { enterUp } from '@/lib/motion';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useNow } from '@/hooks/use-now';
 import { useRotaNav } from '@/hooks/use-rota-nav';
-import { MONTH_SHORT, YEAR, fmtShort } from '@/lib/calendar';
-import { MONTHS, PAST_HOLIDAY_SHIFTS } from '@/lib/demo-data';
+import { MONTH_NAMES, MONTH_SHORT, YEAR, fmtShort, monthWeeks, todayRef } from '@/lib/calendar';
+import { MONTHS, currentRotaMonth } from '@/lib/demo-data';
 import { holidayLabel } from '@/lib/holiday-label';
 import { HOLIDAYS, holidayName } from '@/lib/holidays';
-import { pula } from '@/lib/money';
-import { backToBackNights, holidayStatus, isPast, monthStats, owedDays } from '@/lib/rota';
+import { enterUp } from '@/lib/motion';
+import { contractHours, monthPay, pula } from '@/lib/money';
+import { backToBackNights, holidayStatus, isPast, monthStats, shiftAt, shiftEnd } from '@/lib/rota';
 import { SHIFT } from '@/lib/shifts';
-import { usePayRates, useRota } from '@/store/shift-store';
+import { useLeaveSummary, usePayRates, useRota } from '@/store/shift-store';
+
+/** "+P1,005" — whole-pula amounts lose their ".00". */
+const plus = (n: number) => `+${pula(n).replace('.00', '')}`;
 
 export default function PayTab() {
   const [view, setView] = useState(0);
+  const [m, setM] = useState(() => currentRotaMonth(Date.now()));
+  const now = useNow(60_000);
   return (
     <ScreenScroll>
       <Animated.View entering={enterUp(500)} className="mb-0 flex-row items-end justify-between px-1 pt-1">
         <Text className="font-display text-[44px] leading-[48px] tracking-[-2.4px] text-ink">Pay</Text>
         <Segmented options={['Earnings', 'Hours']} index={view} onChange={setView} height={36} pad={3} ms={450} bounce={1.5} className="mb-1 w-[170px]" textClassName="text-[13px]" />
       </Animated.View>
-      {view === 0 ? <Earnings /> : <Hours />}
+      <MonthSwitch m={m} setM={setM} />
+      {view === 0 ? <Earnings m={m} setM={setM} now={now} /> : <Hours m={m} now={now} />}
     </ScreenScroll>
   );
 }
 
-function Earnings() {
+function MonthSwitch({ m, setM }: { m: number; setM: (m: number) => void }) {
+  const i = MONTHS.indexOf(m);
+  return (
+    <Animated.View entering={enterUp(500, 30)} className="flex-row items-center justify-between rounded-full bg-white p-1">
+      <CircleButton icon="chevL" label="Previous month" size={38} className="bg-paper" disabled={i === 0} onPress={() => setM(MONTHS[i - 1])} />
+      <Text className="font-sans-bold text-[14.5px] text-ink">
+        {MONTH_NAMES[m]} {YEAR}
+      </Text>
+      <CircleButton icon="chevR" label="Next month" size={38} className="bg-paper" disabled={i === MONTHS.length - 1} onPress={() => setM(MONTHS[i + 1])} />
+    </Animated.View>
+  );
+}
+
+function Earnings({ m, setM, now }: { m: number; setM: (m: number) => void; now: number }) {
   const rota = useRota();
-  const now = useNow(60_000);
-  const { salary, daily, extra, multiplier } = usePayRates();
+  const pay = usePayRates();
+  const lv = useLeaveSummary(now);
   const nav = useRotaNav();
-  const [trendSel, setTrendSel] = useState(5);
-  const p = useCountUp('earnings');
+  const p = useCountUp(`earnings-${m}`);
 
-  const sep = monthStats(rota, 8);
-  const sepPay = salary + sep.holidaysWorked.length * extra;
-  const ow = owedDays(rota);
+  const monthly = pay.basis === 'monthly';
+  const known = !!rota[m];
+  const st = monthStats(rota, m, now);
+  const mp = monthPay(st, pay);
+  const today = todayRef(now);
+  const current = m === today.m;
+  const future = m > today.m;
+  // A salary is due whether or not the rota's in; hourly pay needs the hours.
+  const shown = known || monthly;
 
-  const trendMonths = [3, 4, 5, 6, 7, 8];
-  const trend = trendMonths.map((m) => {
-    const n = MONTHS.includes(m)
-      ? monthStats(rota, m).holidaysWorked.length
-      : HOLIDAYS.filter(([hm, hd]) => hm === m && PAST_HOLIDAY_SHIFTS[`${hm}-${hd}`] && SHIFT[PAST_HOLIDAY_SHIFTS[`${hm}-${hd}`]].work).length;
-    return { base: salary, hol: n * extra };
-  });
-  const tmax = Math.max(...trend.map((v) => v.base + v.hol));
+  const trend = MONTHS.map((mm) => ({ m: mm, shown: !!rota[mm] || monthly, ...monthPay(monthStats(rota, mm, now), pay) }));
+  const tmax = Math.max(1, ...trend.filter((t) => t.shown).map((t) => t.total));
 
   let workedThisYear = 0;
-  for (const [m, d] of HOLIDAYS) if (isPast(m, d, now) && holidayStatus(rota, m, d) === 'worked') workedThisYear++;
-  const upcoming = HOLIDAYS.filter(([m, d]) => !isPast(m, d, now)).slice(0, 3);
+  for (const [hm, hd] of HOLIDAYS) if (isPast(hm, hd, now) && holidayStatus(rota, hm, hd) === 'worked') workedThisYear++;
+  const upcoming = HOLIDAYS.filter(([hm, hd]) => !isPast(hm, hd, now)).slice(0, 3);
+
+  const rows = [
+    monthly
+      ? { label: 'Basic salary', meta: `Fixed each month · ${pula(pay.hourly)}/h on ${pay.weeklyHours}h weeks`, amt: pula(pay.salary), fill: 'bg-lavender-deep' }
+      : { label: 'Hours on your rota', meta: `${st.shifts} shifts · ${st.hrs}h × ${pula(pay.hourly)}`, amt: pula(mp.base), fill: 'bg-lavender-deep' },
+    ...st.holidaysWorked.map((d) => ({
+      label: holidayName(m, d) ?? '',
+      meta: `On duty ${fmtShort(m, d)} · 12h at ${pay.multiplier}×`,
+      amt: plus(pay.extra),
+      fill: 'bg-sun',
+    })),
+  ];
 
   return (
     <View className="gap-2.5">
-      <Animated.View entering={enterUp(600, 50)} className="relative overflow-hidden rounded-[34px] bg-lavender px-[22px] py-5">
+      <Animated.View entering={enterUp(600, 50)} className="relative gap-3 overflow-hidden rounded-[34px] bg-lavender px-[22px] py-5">
         <View className="absolute -bottom-[50px] -right-10 h-[170px] w-[170px] rounded-full bg-lavender-deep" />
-        <Text className="font-sans-bold text-[13px] text-ink">September pay</Text>
-        <Text className="mt-3 font-display text-[50px] leading-[54px] tracking-[-2.8px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
-          {pula(sepPay * p)}
+        <Text className="font-sans-bold text-[13px] text-ink">
+          {MONTH_NAMES[m]} pay{future && shown ? ' · projected' : ''}
         </Text>
-        <View className="mt-3 flex-row items-center justify-between gap-2">
+        <Text className="font-display text-[50px] leading-[54px] tracking-[-2.8px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
+          {shown ? pula(mp.total * p) : '—'}
+        </Text>
+        {!monthly && current && known && (
+          <View className="gap-1.5">
+            <View className="h-2.5 flex-row overflow-hidden rounded-full bg-white/60">
+              <View className="rounded-full bg-ink" style={{ flex: mp.earned }} />
+              <View style={{ flex: Math.max(0, mp.total - mp.earned) }} />
+            </View>
+            <Text className="font-sans-bold text-[12.5px] text-ink">
+              {pula(mp.earned)} earned so far · {st.hrsDone}h worked
+            </Text>
+          </View>
+        )}
+        <View className="flex-row items-center justify-between gap-2">
           <Text className="shrink font-sans-medium text-[13px] text-ink">
-            Basic {pula(salary)}
-            {sep.holidaysWorked.length ? ` + ${sep.holidaysWorked.length} holiday` : ''}
+            {!known
+              ? monthly
+                ? 'Basic salary · holiday pay shows once the rota’s in'
+                : 'Add this month’s rota to see your pay'
+              : monthly
+                ? `Basic ${pula(pay.salary)}${st.holidaysWorked.length ? ` + ${st.holidaysWorked.length} holiday` : ''}`
+                : `${st.hrs}h${mp.holiday ? ' + holiday pay' : ''}`}
           </Text>
           <View className="rounded-full bg-ink px-[11px] py-1.5">
-            <Text className="font-sans-bold text-xs text-white">Daily {pula(daily)}</Text>
+            <Text className="font-sans-bold text-xs text-white">{pula(pay.hourly)}/h</Text>
           </View>
         </View>
       </Animated.View>
 
-      <Animated.View entering={enterUp(600, 100)} className="gap-3 rounded-[30px] bg-white p-[18px]">
-        <Text className="font-sans-bold text-[13px] text-ink">Breakdown</Text>
-        <View className="h-[22px] flex-row gap-[3px] overflow-hidden rounded-full">
-          <View className="rounded-md bg-lavender-deep" style={{ flex: salary }} />
-          {sepPay > salary && <View className="rounded-md bg-sun" style={{ flex: sepPay - salary }} />}
-        </View>
-        {[
-          { label: 'Basic salary', meta: 'Same for day and night shifts', amt: pula(salary), fill: 'bg-lavender-deep' },
-          ...sep.holidaysWorked.map((d) => ({
-            label: holidayName(8, d) ?? '',
-            meta: `Worked ${fmtShort(8, d)} · ${multiplier}× daily rate`,
-            amt: `+${pula(extra)}`,
-            fill: 'bg-sun',
-          })),
-        ].map((r) => (
-          <View key={r.label} className="flex-row items-center gap-2.5">
-            <View className={`h-[30px] w-[30px] rounded-[10px] ${r.fill}`} />
-            <View className="flex-1">
-              <Text className="font-sans-bold text-[14.5px] text-ink">{r.label}</Text>
-              <Text className="font-sans text-xs text-muted">{r.meta}</Text>
+      {!known && (
+        <PressableScale onPress={() => nav.showDay(m, 1)} pressScale={0.97} className="h-[52px] items-center justify-center rounded-full border-2 border-dashed border-ink bg-white">
+          <Text className="font-sans-bold text-sm text-ink">Add {MONTH_NAMES[m]}’s rota</Text>
+        </PressableScale>
+      )}
+
+      {shown && (
+        <Animated.View entering={enterUp(600, 100)} className="gap-3 rounded-[30px] bg-white p-[18px]">
+          <Text className="font-sans-bold text-[13px] text-ink">Breakdown</Text>
+          {mp.total > 0 && (
+            <View className="h-[22px] flex-row gap-[3px] overflow-hidden rounded-full">
+              <View className="rounded-md bg-lavender-deep" style={{ flex: mp.base }} />
+              {mp.holiday > 0 && <View className="rounded-md bg-sun" style={{ flex: mp.holiday }} />}
             </View>
-            <Text className="font-display text-[17px] text-ink tabular-nums">{r.amt}</Text>
+          )}
+          {rows.map((r) => (
+            <View key={r.label} className="flex-row items-center gap-2.5">
+              <View className={`h-[30px] w-[30px] rounded-[10px] ${r.fill}`} />
+              <View className="flex-1">
+                <Text className="font-sans-bold text-[14.5px] text-ink">{r.label}</Text>
+                <Text className="font-sans text-xs text-muted">{r.meta}</Text>
+              </View>
+              <Text className="font-display text-[17px] text-ink tabular-nums">{r.amt}</Text>
+            </View>
+          ))}
+          <View className="flex-row items-baseline justify-between border-t-2 border-ink pt-2.5">
+            <Text className="font-sans-bold text-[15px] text-ink">Total</Text>
+            <Text className="font-display text-2xl tracking-[-0.7px] text-ink">{pula(mp.total)}</Text>
           </View>
-        ))}
-        <View className="flex-row items-baseline justify-between border-t-2 border-ink pt-2.5">
-          <Text className="font-sans-bold text-[15px] text-ink">Total</Text>
-          <Text className="font-display text-2xl tracking-[-0.7px] text-ink">{pula(sepPay)}</Text>
-        </View>
-      </Animated.View>
+          <Text className="font-sans text-[11.5px] text-muted">Before tax and deductions.</Text>
+        </Animated.View>
+      )}
 
       <Animated.View entering={enterUp(600, 150)} className="rounded-[30px] bg-white p-[18px]">
         <View className="mb-2 flex-row justify-between">
@@ -117,28 +169,39 @@ function Earnings() {
           </View>
         </View>
         <View className="h-[180px] flex-row items-end gap-2">
-          {trend.map((v, i) => {
-            const on = i === trendSel;
+          {trend.map((v) => {
+            const on = v.m === m;
+            const ink = on ? '#141414' : '#A39E94';
             return (
               <PressableScale
-                key={i}
+                key={v.m}
                 haptic={false}
-                onPress={() => setTrendSel(i)}
-                accessibilityLabel={`${MONTH_SHORT[trendMonths[i]]}: ${pula(v.base + v.hol)}`}
+                onPress={() => setM(v.m)}
+                accessibilityLabel={`${MONTH_NAMES[v.m]}: ${v.shown ? pula(v.total) : 'no rota yet'}`}
+                accessibilityState={{ selected: on }}
                 className="h-full flex-1 items-center justify-end gap-1"
               >
-                <Text className="font-sans-bold text-[10px]" style={{ color: on ? '#141414' : '#A39E94' }} numberOfLines={1}>
-                  P{((v.base + v.hol) / 1000).toFixed(1)}k
+                <Text className="font-sans-bold text-[10px]" style={{ color: ink }} numberOfLines={1}>
+                  {v.shown ? `P${(v.total / 1000).toFixed(1)}k` : '—'}
                 </Text>
-                <View className="w-full">
-                  {v.hol > 0 && <Bar height={(v.hol / tmax) * 110} style={{ backgroundColor: '#FFC53D', borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, marginBottom: 4 }} />}
-                  <Bar
-                    height={(v.base / tmax) * 110 + 4}
-                    style={{ backgroundColor: on ? '#141414' : '#EAE5DC', borderRadius: 10, borderTopLeftRadius: v.hol ? 3 : 10, borderTopRightRadius: v.hol ? 3 : 10 }}
-                  />
-                </View>
-                <Text className="font-sans-bold text-xs" style={{ color: on ? '#141414' : '#A39E94' }}>
-                  {MONTH_SHORT[trendMonths[i]]}
+                {v.shown ? (
+                  <View className="w-full">
+                    {v.holiday > 0 && (
+                      <Bar
+                        height={(v.holiday / tmax) * 110}
+                        style={{ backgroundColor: '#FFC53D', borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, marginBottom: 4 }}
+                      />
+                    )}
+                    <Bar
+                      height={(v.base / tmax) * 110 + 4}
+                      style={{ backgroundColor: on ? '#141414' : '#EAE5DC', borderRadius: 10, borderTopLeftRadius: v.holiday ? 3 : 10, borderTopRightRadius: v.holiday ? 3 : 10 }}
+                    />
+                  </View>
+                ) : (
+                  <View className="h-6 w-full rounded-[10px] border-2 border-dashed border-line" />
+                )}
+                <Text className="font-sans-bold text-xs" style={{ color: ink }}>
+                  {MONTH_SHORT[v.m]}
                 </Text>
               </PressableScale>
             );
@@ -157,25 +220,25 @@ function Earnings() {
           <View className="flex-1 gap-0.5 rounded-[22px] bg-white px-3.5 py-3">
             <Text className="font-sans-bold text-[11.5px] text-sub">Holiday pay earned</Text>
             <Text className="font-display text-[22px] tracking-[-0.6px] text-ink" adjustsFontSizeToFit numberOfLines={1}>
-              {pula(workedThisYear * extra)}
+              {pula(workedThisYear * pay.extra)}
             </Text>
             <Text className="font-sans text-[11.5px] text-ink">{workedThisYear} worked</Text>
           </View>
-          <View className="flex-1 gap-0.5 rounded-[22px] bg-lime px-3.5 py-3">
+          <PressableScale pressScale={0.97} onPress={() => router.navigate('/leave')} className="flex-1 gap-0.5 rounded-[22px] bg-lime px-3.5 py-3">
             <Text className="font-sans-bold text-[11.5px] text-[#3F4A1C]">Days off owed</Text>
-            <Text className="font-display text-[22px] tracking-[-0.6px] text-ink">{ow.left} left</Text>
+            <Text className="font-display text-[22px] tracking-[-0.6px] text-ink">{lv.owed.now} left</Text>
             <Text className="font-sans text-[11.5px] text-ink">
-              {ow.earned} earned · {ow.taken} taken
+              {lv.owed.earned} earned · {lv.owed.taken} used
             </Text>
-          </View>
+          </PressableScale>
         </View>
-        {upcoming.map(([m, d, name]) => {
-          const l = holidayLabel(rota, m, d, extra, now);
+        {upcoming.map(([hm, hd, name]) => {
+          const l = holidayLabel(rota, hm, hd, pay.extra, now);
           return (
-            <PressableScale key={`${m}-${d}`} pressScale={0.97} onPress={() => nav.showDay(m, d)} className="flex-row items-center gap-3 rounded-[20px] bg-white/55 py-2 pl-2 pr-3">
+            <PressableScale key={`${hm}-${hd}`} pressScale={0.97} onPress={() => nav.showDay(hm, hd)} className="flex-row items-center gap-3 rounded-[20px] bg-white/55 py-2 pl-2 pr-3">
               <View className="h-11 w-11 items-center justify-center rounded-[14px] bg-ink">
-                <Text className="font-display text-[17px] leading-[18px] text-white">{d}</Text>
-                <Text className="font-sans-bold text-[9px] text-white">{MONTH_SHORT[m].toUpperCase()}</Text>
+                <Text className="font-display text-[17px] leading-[18px] text-white">{hd}</Text>
+                <Text className="font-sans-bold text-[9px] text-white">{MONTH_SHORT[hm].toUpperCase()}</Text>
               </View>
               <Text className="flex-1 font-sans-bold text-sm text-ink">{name}</Text>
               <View className="rounded-full px-2.5 py-[5px]" style={{ backgroundColor: l.bg }}>
@@ -193,68 +256,87 @@ function Earnings() {
 
 const STAT_BG = ['bg-lime', 'bg-peach', 'bg-sky', 'bg-lavender'];
 
-function Hours() {
+type Point = { l: string; v: number; done: number };
+
+function Hours({ m, now }: { m: number; now: number }) {
   const rota = useRota();
-  const now = useNow(60_000);
-  const { extra } = usePayRates();
+  const pay = usePayRates();
   const [range, setRange] = useState(0);
   const [barSel, setBarSel] = useState<number | null>(null);
-  const p = useCountUp(range);
+  const p = useCountUp(`${range}-${m}`);
 
-  const sep = monthStats(rota, 8);
-  const aug = monthStats(rota, 7);
-  const jul = monthStats(rota, 6);
-  const ow = owedDays(rota);
-  const monthHrs = (m: number) => (MONTHS.includes(m) && rota[m] ? monthStats(rota, m).hrs : ({ 3: 168, 4: 180, 5: 168 } as Record<number, number>)[m] ?? 0);
+  const known = !!rota[m];
+  const st = monthStats(rota, m, now);
+  const all = MONTHS.map((mm) => ({ m: mm, st: monthStats(rota, mm, now) }));
+  const sum = (f: (x: (typeof all)[number]['st']) => number) => all.reduce((a, x) => a + f(x.st), 0);
+  const filled = all.filter((x) => rota[x.m] && x.st.shifts).length || 1;
 
-  const sepMap = rota[8] ?? {};
-  const weeks = [[1, 6], [7, 13], [14, 20], [21, 27], [28, 30]].map(([a, b]) => {
-    let h = 0;
-    for (let d = a; d <= b; d++) h += SHIFT[sepMap[d] ?? 'O'].hrs ?? 0;
-    return { l: `${a}–${b}`, v: h };
+  const weeks: Point[] = monthWeeks(m).map((w) => {
+    const days = w.filter((d): d is number => d !== null);
+    let v = 0;
+    let done = 0;
+    for (const d of days) {
+      const t = SHIFT[shiftAt(rota, m, d)];
+      if (!t.work) continue;
+      v += t.hrs ?? 0;
+      if (shiftEnd(m, d, t) <= now) done += t.hrs ?? 0;
+    }
+    return { l: days.length > 1 ? `${days[0]}–${days.at(-1)}` : `${days[0]}`, v, done };
   });
-  const yearVals = [156, 168, 180, 168, 180, 168, 168, 180, 168, monthHrs(6), monthHrs(7), sep.hrs];
-  const yearLabels = ['O', 'N', 'D', 'J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S'];
-  const series =
-    range === 0 ? weeks : range === 1 ? [{ l: 'Jul', v: monthHrs(6) }, { l: 'Aug', v: monthHrs(7) }, { l: 'Sep', v: sep.hrs }] : yearVals.map((v, i) => ({ l: yearLabels[i], v }));
+  const months: Point[] = all.map((x) => ({ l: MONTH_SHORT[x.m], v: x.st.hrs, done: x.st.hrsDone }));
+  const series = range === 0 ? weeks : months;
   const smax = Math.max(...series.map((x) => x.v)) * 1.05 || 1;
-  const bs = barSel == null ? series.length - 1 : Math.min(barSel, series.length - 1);
+  const bs = barSel == null ? (range === 0 ? Math.max(0, weeks.findLastIndex((x) => x.done > 0)) : MONTHS.indexOf(m)) : Math.min(barSel, series.length - 1);
+  const sel = series[bs];
 
-  const hrs3 = monthHrs(6) + monthHrs(7) + sep.hrs;
-  const hrsY = yearVals.reduce((a, b) => a + b, 0);
-  let workedThisYear = 0;
-  for (const [m, d] of HOLIDAYS) if (isPast(m, d, now) && holidayStatus(rota, m, d) === 'worked') workedThisYear++;
-  const sg = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v);
   const cnt = (n: number) => Math.round(n * p);
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '0%');
 
   const stats: [number, string, string][] =
     range === 0
       ? [
-          [sep.hrs, 'Hours', `${sg(sep.hrs - aug.hrs)}h`],
-          [sep.night, 'Night hrs', sg(sep.night - aug.night)],
-          [sep.holidaysWorked.length, 'Holidays worked', `+${pula(sep.holidaysWorked.length * extra).replace('.00', '')}`],
-          [ow.left, 'Days owed', `${ow.earned} earned`],
+          [st.hrsDone, 'Worked', `of ${st.hrs}h`],
+          [st.hrs - st.hrsDone, 'To work', `${st.shifts - st.shiftsDone} shifts`],
+          [st.night, 'Night hrs', pct(st.night, st.hrs)],
+          [st.holidayHrs, 'Holiday hrs', plus(st.holidayHrs * pay.extraPerHour)],
         ]
-      : range === 1
-        ? [
-            [hrs3, 'Hours', `avg ${Math.round(hrs3 / 3)}`],
-            [jul.night + aug.night + sep.night, 'Night hrs', '3 months'],
-            [jul.holidaysWorked.length + sep.holidaysWorked.length, 'Holidays worked', 'Jul–Sep'],
-            [jul.leave + aug.leave + sep.leave, 'Leave days', 'all types'],
-          ]
-        : [
-            [hrsY, 'Hours', `avg ${Math.round(hrsY / 12)}`],
-            [Math.round(hrsY * 0.45), 'Night hrs', '~45%'],
-            [workedThisYear, 'Holidays worked', `+${pula(workedThisYear * extra).replace('.00', '')}`],
-            [ow.earned, 'Days earned', `${ow.taken} taken`],
-          ];
+      : [
+          [sum((s) => s.hrsDone), 'Worked', 'Jul–Dec'],
+          [sum((s) => s.hrs - s.hrsDone), 'To work', `${sum((s) => s.shifts - s.shiftsDone)} shifts`],
+          [sum((s) => s.night), 'Night hrs', pct(sum((s) => s.night), sum((s) => s.hrs))],
+          [sum((s) => s.holidayHrs), 'Holiday hrs', plus(sum((s) => s.holidayHrs) * pay.extraPerHour)],
+        ];
 
-  const mixTotal = sep.count.D + sep.count.N + sep.leave || 1;
+  const contract = contractHours(pay.weeklyHours);
+  const over = Math.round(st.hrs - contract);
+  const n = st.holidaysWorked.length;
+  const insight =
+    range === 1
+      ? {
+          title: `Averaging ${Math.round(sum((s) => s.hrs) / filled)} hours a month.`,
+          sub: `${sum((s) => s.hrsDone)}h worked since July, ${sum((s) => s.holidaysWorked.length)} of them holiday shifts.`,
+        }
+      : !known
+        ? { title: `No rota for ${MONTH_NAMES[m]} yet.`, sub: 'Scan or paint it on the Rota tab to see your hours.' }
+        : {
+            title: n
+              ? `${n} holiday shift${n > 1 ? 's' : ''} — ${plus(n * pay.extra)} extra.`
+              : pay.basis === 'monthly'
+                ? over > 0
+                  ? `${over}h over your contract this month.`
+                  : over < 0
+                    ? `${-over}h under your contract this month.`
+                    : 'Right on your contract hours.'
+                : `${pula(monthPay(st, pay).total)} for ${st.hrs} hours.`,
+            sub: `${st.hrsDone}h worked so far of ${st.hrs}h on the rota${pay.basis === 'monthly' ? ` · ${Math.round(contract)}h contract` : ''}.`,
+          };
+
+  const mixTotal = st.count.D + st.count.N + st.leave || 1;
   const mix = (
     [
-      ['Day', sep.count.D, '#FFC53D', '#141414'],
-      ['Night', sep.count.N, '#FF6B4A', '#FFFFFF'],
-      ['Leave', sep.leave, '#9B87F5', '#FFFFFF'],
+      ['Day', st.count.D, '#FFC53D', '#141414'],
+      ['Night', st.count.N, '#FF6B4A', '#FFFFFF'],
+      ['Leave', st.leave, '#9B87F5', '#FFFFFF'],
     ] as const
   ).filter((x) => x[1]);
 
@@ -263,7 +345,7 @@ function Hours() {
 
   return (
     <View className="gap-2.5">
-      <Segmented options={['Month', '3 months', 'Year']} index={range} onChange={(i) => { setRange(i); setBarSel(null); }} />
+      <Segmented options={['Month', 'Jul – Dec']} index={range} onChange={(i) => { setRange(i); setBarSel(null); }} />
 
       <Grid
         items={stats}
@@ -282,75 +364,96 @@ function Hours() {
               </View>
             </View>
             <Text className="font-display text-[40px] leading-[40px] tracking-[-2.2px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
-              {cnt(v).toLocaleString('en-US')}
+              {cnt(v).toLocaleString('en-US')}h
             </Text>
           </Animated.View>
         )}
       />
 
       <View className="rounded-[30px] bg-white p-[18px]">
-        <View className="mb-2.5 flex-row justify-between">
-          <Text className="font-sans-bold text-[13px] text-ink">{range === 0 ? 'Hours by week · Sep' : range === 1 ? 'Hours by month' : 'Last 12 months'}</Text>
-          <View className="rounded-full bg-lemon px-[9px] py-[3px]">
-            <Text className="font-sans-bold text-xs text-ink">
-              {series[bs].l} · {series[bs].v}h
+        <View className="mb-2.5 flex-row items-center justify-between gap-2">
+          <Text className="font-sans-bold text-[13px] text-ink">{range === 0 ? `By week · ${MONTH_SHORT[m]}` : 'By month'}</Text>
+          <View className="shrink rounded-full bg-lemon px-[9px] py-[3px]">
+            <Text className="font-sans-bold text-xs text-ink" numberOfLines={1}>
+              {sel.l} · {sel.done}h worked{sel.v > sel.done ? ` of ${sel.v}h` : ''}
             </Text>
           </View>
         </View>
-        <View className="h-[150px] flex-row items-end" style={{ gap: range === 2 ? 5 : 10 }}>
-          {series.map((x, i) => (
-            <PressableScale key={`${range}-${i}`} haptic={false} onPress={() => setBarSel(i)} accessibilityLabel={`${x.l}: ${x.v} hours`} className="h-full flex-1 items-center justify-end gap-1.5">
-              <Bar height={(x.v / smax) * 124 + 4} replayKey={range} style={{ backgroundColor: i === bs ? '#141414' : '#EAE5DC', borderRadius: range === 2 ? 8 : 16 }} />
-              <Text className="font-sans-bold text-[10.5px]" style={{ color: i === bs ? '#141414' : '#A39E94' }} numberOfLines={1}>
-                {x.l}
-              </Text>
-            </PressableScale>
-          ))}
+        <View className="h-[150px] flex-row items-end gap-2.5">
+          {series.map((x, i) => {
+            const on = i === bs;
+            const todo = x.v - x.done;
+            return (
+              <PressableScale
+                key={`${range}-${m}-${i}`}
+                haptic={false}
+                onPress={() => setBarSel(i)}
+                accessibilityLabel={`${x.l}: ${x.done} of ${x.v} hours worked`}
+                className="h-full flex-1 items-center justify-end gap-1.5"
+              >
+                <View className="w-full">
+                  {todo > 0 && (
+                    <Bar
+                      height={(todo / smax) * 124}
+                      replayKey={`${range}-${m}`}
+                      style={{ backgroundColor: on ? '#C4B8FF' : '#EAE5DC', borderTopLeftRadius: 14, borderTopRightRadius: 14, borderBottomLeftRadius: 4, borderBottomRightRadius: 4, marginBottom: 3 }}
+                    />
+                  )}
+                  <Bar
+                    height={(x.done / smax) * 124 + 4}
+                    replayKey={`${range}-${m}`}
+                    style={{ backgroundColor: on ? '#141414' : '#A39E94', borderRadius: 14, borderTopLeftRadius: todo > 0 ? 4 : 14, borderTopRightRadius: todo > 0 ? 4 : 14 }}
+                  />
+                </View>
+                <Text className="font-sans-bold text-[10.5px]" style={{ color: on ? '#141414' : '#A39E94' }} numberOfLines={1}>
+                  {x.l}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+        <View className="mt-2.5 flex-row gap-3">
+          <View className="flex-row items-center gap-1.5">
+            <View className="h-2.5 w-2.5 rounded-[3px] bg-ink" />
+            <Text className="font-sans-bold text-[11.5px] text-ink">Worked</Text>
+          </View>
+          <View className="flex-row items-center gap-1.5">
+            <View className="h-2.5 w-2.5 rounded-[3px] bg-lavender-deep" />
+            <Text className="font-sans-bold text-[11.5px] text-ink">Still on the rota</Text>
+          </View>
         </View>
       </View>
 
       <View className="gap-1.5 rounded-[30px] bg-butter px-5 py-[18px]">
         <Text className="font-sans-bold text-xs tracking-[1px] text-ink">KEY INSIGHT</Text>
-        <Text className="font-display text-2xl leading-[26px] tracking-[-0.8px] text-ink">
-          {range === 0
-            ? sep.holidaysWorked.length
-              ? `You worked Botswana Day — ${pula(extra)} extra this month.`
-              : 'A standard month — no holidays worked.'
-            : range === 1
-              ? `Averaging ${Math.round(hrs3 / 3)} hours a month.`
-              : `${hrsY.toLocaleString('en-US')} hours of care this year.`}
-        </Text>
-        <Text className="font-sans text-[13px] text-[#5E5237]">
-          {range === 0
-            ? `${sep.hrs} hours across ${sep.shifts} shifts, plus ${sep.count.AL} days of annual leave.`
-            : range === 1
-              ? 'Steady, and within your contracted range.'
-              : 'Every one of them counted. Be proud of that.'}
-        </Text>
+        <Text className="font-display text-2xl leading-[26px] tracking-[-0.8px] text-ink">{insight.title}</Text>
+        <Text className="font-sans text-[13px] text-[#5E5237]">{insight.sub}</Text>
       </View>
 
-      <View className="gap-3 rounded-[30px] bg-white p-[18px]">
-        <Text className="font-sans-bold text-[13px] text-ink">September mix</Text>
-        <View className="h-10 flex-row gap-1">
-          {mix.map(([name, n, fill, ink]) => (
-            <View key={name} className="items-center justify-center overflow-hidden rounded-xl" style={{ flex: n, backgroundColor: fill }}>
-              <Text className="font-sans-bold text-xs" style={{ color: ink }}>
-                {Math.round((n / mixTotal) * 100)}%
-              </Text>
-            </View>
-          ))}
+      {range === 0 && mix.length > 0 && (
+        <View className="gap-3 rounded-[30px] bg-white p-[18px]">
+          <Text className="font-sans-bold text-[13px] text-ink">{MONTH_NAMES[m]} mix</Text>
+          <View className="h-10 flex-row gap-1">
+            {mix.map(([name, c, fill, ink]) => (
+              <View key={name} className="items-center justify-center overflow-hidden rounded-xl" style={{ flex: c, backgroundColor: fill }}>
+                <Text className="font-sans-bold text-xs" style={{ color: ink }}>
+                  {Math.round((c / mixTotal) * 100)}%
+                </Text>
+              </View>
+            ))}
+          </View>
+          <View className="flex-row flex-wrap gap-3">
+            {mix.map(([name, c, fill]) => (
+              <View key={name} className="flex-row items-center gap-1.5">
+                <View className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: fill }} />
+                <Text className="font-sans-bold text-[12.5px] text-ink">
+                  {name} · {c}
+                </Text>
+              </View>
+            ))}
+          </View>
         </View>
-        <View className="flex-row flex-wrap gap-3">
-          {mix.map(([name, n, fill]) => (
-            <View key={name} className="flex-row items-center gap-1.5">
-              <View className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: fill }} />
-              <Text className="font-sans-bold text-[12.5px] text-ink">
-                {name} · {n}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
+      )}
 
       <View className="gap-1.5 rounded-[30px] bg-coral px-5 py-[18px]">
         <Text className="font-sans-bold text-xs tracking-[1px] text-white">REST RADAR</Text>

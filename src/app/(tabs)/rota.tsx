@@ -11,15 +11,17 @@ import { Pop } from '@/components/ui/pop';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useClearPattern } from '@/hooks/use-clear-pattern';
 import { useNow } from '@/hooks/use-now';
+import { useRotaNav } from '@/hooks/use-rota-nav';
 import { DOW_LETTER, MONTH_NAMES, dayKey, fmtLong, monthWeeks, todayRef } from '@/lib/calendar';
 import { MONTHS, type Rota } from '@/lib/demo-data';
+import { fmtDays } from '@/lib/leave';
 import { css, enterPop, enterRise, enterUp } from '@/lib/motion';
 import { holidayName } from '@/lib/holidays';
 import { pula } from '@/lib/money';
 import { patternLabel } from '@/lib/pattern';
-import { annualLeaveLeft, monthStats, owedDays, shiftAt } from '@/lib/rota';
-import { ANNUAL_LEAVE_DAYS, LEAVE_CODES, SHIFT, type ShiftCode } from '@/lib/shifts';
-import { usePattern, usePayRates, useRota, useShiftActions, useWard } from '@/store/shift-store';
+import { monthStats, shiftAt } from '@/lib/rota';
+import { LEAVE_CODES, SHIFT, type ShiftCode } from '@/lib/shifts';
+import { useLeaveSummary, usePattern, usePayRates, useRota, useShiftActions, useWard } from '@/store/shift-store';
 import { useLeaveMode, useLeaveType, useRotaMonthIdx, useRotaSel, useRotaSelTick, useUiActions } from '@/store/ui-store';
 
 export default function RotaTab() {
@@ -27,15 +29,17 @@ export default function RotaTab() {
   const idx = useRotaMonthIdx();
   const leaveMode = useLeaveMode();
   const { showRotaMonth, toggleLeaveMode } = useUiActions();
+  const nav = useRotaNav();
+  const today = todayRef(useNow(60_000));
 
   const m = MONTHS[idx];
   const map = rota[m];
   const st = monthStats(rota, m);
   const setMonth = (i: number) => {
     if (i < 0 || i >= MONTHS.length) return;
-    showRotaMonth(i, { m: MONTHS[i], d: MONTHS[i] === 8 ? 27 : 1 });
+    showRotaMonth(i, { m: MONTHS[i], d: MONTHS[i] === today.m ? today.d : 1 });
   };
-  const scan = () => router.push({ pathname: '/scan', params: { month: String(map ? 9 : m) } });
+  const scan = () => nav.scan(m);
 
   return (
     <ScreenScroll>
@@ -66,7 +70,7 @@ export default function RotaTab() {
             style={{ backgroundColor: leaveMode ? '#141414' : '#FFFFFF' }}
           >
             <Text className="font-sans-bold text-sm" style={{ color: leaveMode ? '#FFFFFF' : '#141414' }}>
-              {leaveMode ? 'Done booking leave' : '+ Book leave or owed day'}
+              {leaveMode ? 'Done recording leave' : '+ Record leave, sick or owed day'}
             </Text>
           </PressableScale>
           {leaveMode && <LeavePanel />}
@@ -125,7 +129,7 @@ function EmptyMonth({ m, onScan }: { m: number; onScan: () => void }) {
 }
 
 function LeavePanel() {
-  const rota = useRota();
+  const lv = useLeaveSummary(useNow(60_000));
   const leaveType = useLeaveType();
   const { chooseLeaveType } = useUiActions();
   return (
@@ -151,7 +155,8 @@ function LeavePanel() {
         })}
       </View>
       <Text className="font-sans text-[12.5px] text-sub">
-        Annual {annualLeaveLeft(rota)} of {ANNUAL_LEAVE_DAYS} left · Owed days {owedDays(rota).left} · Tap days to add, tap again to clear
+        Annual {fmtDays(lv.annual.afterBooked)} left · Owed {lv.owed.now - lv.owed.booked}
+        {lv.owed.upcoming ? ` (+${lv.owed.upcoming} to come)` : ''} · Tap days to add, tap again to clear
       </Text>
     </Animated.View>
   );
@@ -203,18 +208,22 @@ function MonthGrid({ m, rota }: { m: number; rota: Rota }) {
   const today = todayRef(now);
   const { setDay, resetDay } = useShiftActions();
   const { selectRotaDay, showToast } = useUiActions();
+  const lv = useLeaveSummary(now);
   // Re-keying the rows on a new pattern replays the month's cascade, so the refill is visible.
   const pattern = usePattern();
   const fill = pattern ? `${pattern.start.m}.${pattern.start.d}.${pattern.cycle.join('')}` : '';
 
   const tap = (d: number, k: ShiftCode) => {
     if (leaveMode) {
-      const owed = owedDays(rota).left;
       if (k === leaveType) resetDay(m, d);
       else {
+        const owed = lv.owed.bookable;
         if (leaveType === 'OD' && owed <= 0) return showToast('No owed days left to book');
         setDay(m, d, leaveType);
         if (leaveType === 'OD') showToast(`Owed day booked · ${owed - 1} left`);
+        // Annual leave may run past the balance (it can be approved unpaid), so warn rather than block.
+        const annualLeft = lv.annual.afterBooked - 1;
+        if (leaveType === 'AL' && annualLeft < 0) showToast(`That’s ${fmtDays(-annualLeft)} more annual leave days than you have`);
       }
     }
     selectRotaDay({ m, d });

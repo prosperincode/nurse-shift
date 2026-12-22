@@ -9,13 +9,15 @@ import { PressableScale } from '@/components/ui/pressable-scale';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useNow } from '@/hooks/use-now';
 import { useRotaNav } from '@/hooks/use-rota-nav';
-import { DAY_MS, DOW, YEAR, dayKey, dow, fmtLong, fmtShort, offsetDay, todayRef } from '@/lib/calendar';
+import { DAY_MS, DOW, MONTH_NAMES, MONTH_SHORT, YEAR, dayKey, dow, fmtLong, fmtShort, offsetDay, todayRef } from '@/lib/calendar';
 import { holidayLabel } from '@/lib/holiday-label';
 import { HOLIDAYS, holidayName } from '@/lib/holidays';
+import { fmtDays } from '@/lib/leave';
+import { monthPay, pula } from '@/lib/money';
 import { enterGrowY, enterUp } from '@/lib/motion';
-import { monthStats, owedDays, shiftAt } from '@/lib/rota';
+import { monthStats, shiftAt } from '@/lib/rota';
 import { SHIFT } from '@/lib/shifts';
-import { useNurseName, usePayRates, useRota } from '@/store/shift-store';
+import { useLeaveSummary, useNurseName, usePayRates, useRota } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 export default function Home() {
@@ -27,8 +29,8 @@ export default function Home() {
   const p = useCountUp('home');
 
   const today = todayRef(now);
-  const sep = monthStats(rota, 8);
-  const owed = owedDays(rota).left;
+  const month = monthStats(rota, today.m, now);
+  const lv = useLeaveSummary(now);
 
   return (
     <ScreenScroll>
@@ -60,33 +62,38 @@ export default function Home() {
         <Animated.View entering={enterUp(600, 150)} className="flex-[1.25]">
           <PressableScale
             onPress={() => router.navigate('/pay')}
+            accessibilityLabel={`${month.hrsDone} hours worked in ${MONTH_NAMES[today.m]}, of ${month.hrs} on the rota`}
             className="h-[134px] justify-between rounded-[30px] bg-lavender px-[18px] py-4"
           >
             <View className="flex-row items-center justify-between">
-              <Text className="font-sans-bold text-[13px] text-ink">Hours in Sept</Text>
+              <Text className="font-sans-bold text-[13px] text-ink">Worked in {MONTH_SHORT[today.m]}</Text>
               <View className="rounded-full bg-ink px-[7px] py-0.5">
-                <Text className="font-sans-bold text-[11px] text-lavender">
-                  {sep.shifts} shifts
-                </Text>
+                <Text className="font-sans-bold text-[11px] text-lavender">of {month.hrs}h</Text>
               </View>
             </View>
             <Text className="font-display text-[54px] leading-[50px] tracking-[-3px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
-              {Math.round(sep.hrs * p)}h
+              {Math.round(month.hrsDone * p)}h
             </Text>
           </PressableScale>
         </Animated.View>
         <Animated.View entering={enterUp(600, 200)} className="flex-1">
-          <PressableScale onPress={nav.bookOwed} className="h-[134px] justify-between rounded-[30px] bg-lime px-[18px] py-4">
-            <Text className="font-sans-bold text-[13px] text-ink">Days owed</Text>
-            <View className="flex-row items-end justify-between">
-              <Text className="font-display text-[54px] leading-[50px] tracking-[-3px] text-ink">{owed}</Text>
-              <View className="rounded-full bg-ink px-2.5 py-[5px]">
-                <Text className="font-sans-bold text-[11.5px] text-lime">Book</Text>
-              </View>
+          <PressableScale onPress={() => router.navigate('/leave')} accessibilityLabel={`${fmtDays(lv.annual.now)} annual leave days, ${lv.owed.now} owed days`} className="h-[134px] justify-between rounded-[30px] bg-lime px-[18px] py-4">
+            <View className="flex-row items-center justify-between">
+              <Text className="font-sans-bold text-[13px] text-ink">Leave</Text>
+              {lv.owed.now > 0 && (
+                <View className="rounded-full bg-ink px-[7px] py-0.5">
+                  <Text className="font-sans-bold text-[11px] text-lime">+{lv.owed.now} owed</Text>
+                </View>
+              )}
             </View>
+            <Text className="font-display text-[54px] leading-[50px] tracking-[-3px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
+              {fmtDays(lv.annual.now * p)}
+            </Text>
           </PressableScale>
         </Animated.View>
       </View>
+
+      <PayCard now={now} />
 
       <Animated.View entering={enterUp(600, 250)} className="rounded-[30px] bg-butter p-4">
         <View className="mb-3 flex-row items-center justify-between px-1">
@@ -137,10 +144,50 @@ export default function Home() {
       </Animated.View>
 
       <Animated.View entering={enterUp(600, 300)} className="flex-row gap-2">
-        <ActionTile label="Scan rota" icon="camera" color="#D4F27A" onPress={() => router.push({ pathname: '/scan', params: { month: '9' } })} />
-        <ActionTile label="Book leave" icon="plane" color="#D9D0FF" onPress={nav.bookLeave} />
+        <ActionTile label="Scan rota" icon="camera" color="#D4F27A" onPress={() => nav.scan()} />
+        <ActionTile label="Record leave" icon="plane" color="#D9D0FF" onPress={nav.bookLeave} />
       </Animated.View>
     </ScreenScroll>
+  );
+}
+
+/** This month's pay so far, worked out from the rota. */
+function PayCard({ now }: { now: number }) {
+  const rota = useRota();
+  const pay = usePayRates();
+  const { m } = todayRef(now);
+  const st = monthStats(rota, m, now);
+  const mp = monthPay(st, pay);
+  const hourly = pay.basis === 'hourly';
+  if (hourly && !rota[m]) return null;
+
+  return (
+    <Animated.View entering={enterUp(600, 225)}>
+      <PressableScale pressScale={0.97} onPress={() => router.navigate('/pay')} className="gap-2 rounded-[30px] bg-white px-[18px] py-4">
+        <View className="flex-row items-center justify-between">
+          <Text className="font-sans-bold text-[13px] text-ink">{MONTH_NAMES[m]} pay</Text>
+          <Text className="font-sans-bold text-xs text-muted">{hourly ? `${pula(pay.hourly)}/h` : 'Monthly salary'}</Text>
+        </View>
+        <Text className="font-display text-[34px] leading-[38px] tracking-[-1.6px] text-ink tabular-nums" adjustsFontSizeToFit numberOfLines={1}>
+          {pula(mp.total)}
+        </Text>
+        {hourly ? (
+          <>
+            <View className="h-2 flex-row overflow-hidden rounded-full bg-stone">
+              <View className="rounded-full bg-sun" style={{ flex: mp.earned }} />
+              <View style={{ flex: Math.max(0, mp.total - mp.earned) }} />
+            </View>
+            <Text className="font-sans text-[12.5px] text-sub">
+              {pula(mp.earned)} earned so far from {st.hrsDone}h · the rest is on your rota
+            </Text>
+          </>
+        ) : (
+          <Text className="font-sans text-[12.5px] text-sub">
+            {mp.holiday ? `Basic ${pula(pay.salary)} + ${pula(mp.holiday)} holiday pay` : `Basic ${pula(pay.salary)} · no holiday shifts this month`}
+          </Text>
+        )}
+      </PressableScale>
+    </Animated.View>
   );
 }
 

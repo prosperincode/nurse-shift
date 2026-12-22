@@ -1,7 +1,7 @@
 import { YEAR, HOUR, daysIn, offsetDay, todayRef, type DayRef } from './calendar';
-import { MONTHS, PAST_HOLIDAY_SHIFTS, PAST_OWED_TAKEN, type Rota } from './demo-data';
-import { HOLIDAYS, holidayName } from './holidays';
-import { ALL_CODES, LEAVE_CODES, SHIFT, ANNUAL_LEAVE_DAYS, type ShiftCode, type ShiftType } from './shifts';
+import type { Rota } from './demo-data';
+import { holidayName } from './holidays';
+import { ALL_CODES, LEAVE_CODES, SHIFT, type ShiftCode, type ShiftType } from './shifts';
 
 /** Shift on a day; 'X' when that month's rota hasn't been added. */
 export const shiftAt = (rota: Rota, m: number, d: number): ShiftCode => {
@@ -13,24 +13,15 @@ export const shiftAt = (rota: Rota, m: number, d: number): ShiftCode => {
 export type HolidayStatus = 'worked' | 'owed' | 'leave' | 'unknown';
 
 export const holidayStatus = (rota: Rota, m: number, d: number): HolidayStatus => {
-  const k = MONTHS.includes(m) ? shiftAt(rota, m, d) : (PAST_HOLIDAY_SHIFTS[`${m}-${d}`] ?? 'X');
+  const k = shiftAt(rota, m, d);
   if (k === 'X') return 'unknown';
   if (SHIFT[k].work) return 'worked';
   if (k === 'O') return 'owed';
   return 'leave';
 };
 
-/** Days off owed back for holidays that fell on a rest day. */
-export const owedDays = (rota: Rota) => {
-  let earned = 3;
-  let taken = PAST_OWED_TAKEN - 1;
-  for (const [m, d] of HOLIDAYS) if (MONTHS.includes(m) && holidayStatus(rota, m, d) === 'owed') earned++;
-  for (const m of MONTHS) for (const v of Object.values(rota[m] ?? {})) if (v === 'OD') taken++;
-  return { earned, taken, left: earned - taken };
-};
-
-export const annualLeaveLeft = (rota: Rota) =>
-  ANNUAL_LEAVE_DAYS - MONTHS.reduce((a, m) => a + Object.values(rota[m] ?? {}).filter((v) => v === 'AL').length, 0);
+/** When a working shift on this day finishes (nights end the next morning). */
+export const shiftEnd = (m: number, d: number, t: ShiftType) => new Date(YEAR, m, d, t.start ?? 0).getTime() + (t.hrs ?? 0) * HOUR;
 
 export type MonthStats = {
   count: Record<ShiftCode, number>;
@@ -38,27 +29,43 @@ export type MonthStats = {
   night: number;
   shifts: number;
   holidaysWorked: number[];
+  /** Hours on public holidays — these earn the holiday premium. */
+  holidayHrs: number;
   leave: number;
+  /** The same, counting only shifts that have finished by `now`. */
+  hrsDone: number;
+  shiftsDone: number;
+  holidayHrsDone: number;
 };
 
-export function monthStats(rota: Rota, m: number): MonthStats {
+export function monthStats(rota: Rota, m: number, now = Date.now()): MonthStats {
   const mp = rota[m] ?? {};
   const count = Object.fromEntries([...ALL_CODES, 'X'].map((k) => [k, 0])) as Record<ShiftCode, number>;
-  let hrs = 0, night = 0, shifts = 0;
+  let hrs = 0, night = 0, shifts = 0, holidayHrs = 0, hrsDone = 0, shiftsDone = 0, holidayHrsDone = 0;
   const holidaysWorked: number[] = [];
   for (let d = 1; d <= daysIn(m); d++) {
     const k = mp[d] ?? 'O';
     count[k]++;
     const t = SHIFT[k];
-    if (t.work) {
-      shifts++;
-      hrs += t.hrs ?? 0;
-      if (k === 'N') night += 12;
-      if (holidayName(m, d)) holidaysWorked.push(d);
+    if (!t.work) continue;
+    const h = t.hrs ?? 0;
+    const done = shiftEnd(m, d, t) <= now;
+    const hol = !!holidayName(m, d);
+    shifts++;
+    hrs += h;
+    if (k === 'N') night += h;
+    if (hol) {
+      holidaysWorked.push(d);
+      holidayHrs += h;
+    }
+    if (done) {
+      shiftsDone++;
+      hrsDone += h;
+      if (hol) holidayHrsDone += h;
     }
   }
   const leave = LEAVE_CODES.reduce((a, k) => a + count[k], 0);
-  return { count, hrs, night, shifts, holidaysWorked, leave };
+  return { count, hrs, night, shifts, holidaysWorked, holidayHrs, leave, hrsDone, shiftsDone, holidayHrsDone };
 }
 
 export type NextShift = DayRef & { code: ShiftCode; type: ShiftType; start: number; end: number; live: boolean };
@@ -73,7 +80,7 @@ export function nextShift(rota: Rota, now: number): NextShift | null {
     const type = SHIFT[code];
     if (!type.work) continue;
     const start = new Date(YEAR, day.m, day.d, type.start).getTime();
-    const end = start + (type.hrs ?? 0) * HOUR;
+    const end = shiftEnd(day.m, day.d, type);
     if (end > now) return { m: day.m, d: day.d, code, type, start, end, live: start <= now };
   }
   return null;

@@ -6,8 +6,9 @@ import { immer } from 'zustand/middleware/immer';
 import { useShallow } from 'zustand/react/shallow';
 
 import { daysIn } from '@/lib/calendar';
-import { demoRota, SEPTEMBER_DEMO, type MonthRota, type Rota } from '@/lib/demo-data';
-import { payRates } from '@/lib/money';
+import { demoRota, type MonthRota, type Rota } from '@/lib/demo-data';
+import { leaveSummary, YEAR_START, type Balances } from '@/lib/leave';
+import { payRates, type PayBasis, type PaySettings } from '@/lib/money';
 import { ownedMonths, patternAt, resolveRota, type RotaPattern } from '@/lib/pattern';
 import { SHIFT, type ShiftCode } from '@/lib/shifts';
 
@@ -18,8 +19,12 @@ type Data = {
   onboarded: boolean;
   name: string;
   ward: string;
+  payBasis: PayBasis;
   salary: number;
+  hourlyRate: number;
+  weeklyHours: number;
   holidayMultiplier: HolidayMultiplier;
+  balances: Balances;
   /** The nurse's own entries. With a pattern, these are overrides on top of it. */
   rota: Rota;
   pattern: RotaPattern | null;
@@ -28,7 +33,7 @@ type Data = {
 
 type ShiftState = Data & {
   actions: {
-    finishOnboarding: (september: MonthRota | null, pattern: RotaPattern | null) => void;
+    finishOnboarding: (o: { m: number; month: MonthRota; pattern: RotaPattern | null; balances: Balances }) => void;
     exploreDemo: () => void;
     restartOnboarding: () => void;
     setDay: (m: number, d: number, code: ShiftCode) => void;
@@ -41,16 +46,17 @@ type ShiftState = Data & {
     startBlankMonth: (m: number) => void;
     rename: (name: string) => void;
     chooseWard: (ward: string) => void;
-    raiseSalary: () => void;
-    lowerSalary: () => void;
+    choosePayBasis: (basis: PayBasis) => void;
+    setSalary: (v: number) => void;
+    setHourlyRate: (v: number) => void;
+    setWeeklyHours: (v: number) => void;
+    setBalances: (b: Balances) => void;
     chooseHolidayMultiplier: (v: HolidayMultiplier) => void;
     togglePref: (k: keyof Prefs) => void;
   };
 };
 
-const CURRENT_VERSION = 4;
-const SALARY_STEP = 250;
-const SEPT = 8;
+const CURRENT_VERSION = 5;
 
 /** A scanned or painted month is complete, so its rest days are written out to hold back a pattern. */
 const wholeMonth = (m: number, map: MonthRota): MonthRota => {
@@ -63,8 +69,12 @@ const initialData = (): Data => ({
   onboarded: false,
   name: 'Maya',
   ward: 'Medical',
+  payBasis: 'monthly',
   salary: 14520,
+  hourlyRate: 85,
+  weeklyHours: 40,
   holidayMultiplier: 2,
+  balances: { annual: 0, owed: 0, asOf: YEAR_START },
   rota: demoRota(),
   pattern: null,
   prefs: { cal: true, notif: true, remind: true },
@@ -75,20 +85,22 @@ const useShiftStore = create<ShiftState>()(
     immer((set) => ({
       ...initialData(),
       actions: {
-        finishOnboarding: (september, pattern) =>
+        finishOnboarding: ({ m, month, pattern, balances }) =>
           set((s) => {
+            // The nurse's own rota replaces the demo one.
             if (pattern) {
-              // The pattern covers every month; only September's hand edits are kept on top.
+              // The pattern covers every month; only this month's hand edits are kept on top.
               const edits: MonthRota = {};
-              for (let d = 1; d <= daysIn(SEPT); d++) {
-                const k = september?.[d] ?? 'O';
-                if (k !== patternAt(pattern, SEPT, d)) edits[d] = k;
+              for (let d = 1; d <= daysIn(m); d++) {
+                const k = month[d] ?? 'O';
+                if (k !== patternAt(pattern, m, d)) edits[d] = k;
               }
-              s.rota = Object.keys(edits).length ? { [SEPT]: edits } : {};
-              s.pattern = pattern;
+              s.rota = Object.keys(edits).length ? { [m]: edits } : {};
             } else {
-              s.rota[SEPT] = september && Object.keys(september).length ? { ...september } : { ...SEPTEMBER_DEMO };
+              s.rota = Object.keys(month).length ? { [m]: { ...month } } : {};
             }
+            s.pattern = pattern;
+            s.balances = balances;
             s.onboarded = true;
           }),
         exploreDemo: () =>
@@ -143,13 +155,25 @@ const useShiftStore = create<ShiftState>()(
           set((s) => {
             s.ward = ward;
           }),
-        raiseSalary: () =>
+        choosePayBasis: (basis) =>
           set((s) => {
-            s.salary = Math.min(60000, s.salary + SALARY_STEP);
+            s.payBasis = basis;
           }),
-        lowerSalary: () =>
+        setSalary: (v) =>
           set((s) => {
-            s.salary = Math.max(3000, s.salary - SALARY_STEP);
+            s.salary = v;
+          }),
+        setHourlyRate: (v) =>
+          set((s) => {
+            s.hourlyRate = v;
+          }),
+        setWeeklyHours: (v) =>
+          set((s) => {
+            s.weeklyHours = v;
+          }),
+        setBalances: (b) =>
+          set((s) => {
+            s.balances = b;
           }),
         chooseHolidayMultiplier: (v) =>
           set((s) => {
@@ -168,6 +192,7 @@ const useShiftStore = create<ShiftState>()(
       partialize: ({ actions: _actions, ...data }) => data,
       migrate: (persisted) => {
         // v3 dropped shift notes and the Plus subscription; v4 dropped followed teams and people.
+        // v5 added the pay basis and leave balances, which take their defaults.
         const { notes: _notes, plus: _plus, crews: _crews, ...data } = persisted as Partial<Data> & { notes?: unknown; plus?: unknown; crews?: unknown };
         return { ...initialData(), ...data };
       },
@@ -180,8 +205,6 @@ const useShiftStore = create<ShiftState>()(
 export const useOnboarded = () => useShiftStore((s) => s.onboarded);
 export const useNurseName = () => useShiftStore((s) => s.name);
 export const useWard = () => useShiftStore((s) => s.ward);
-export const useSalary = () => useShiftStore((s) => s.salary);
-export const useHolidayMultiplier = () => useShiftStore((s) => s.holidayMultiplier);
 let resolved: { own: Rota; pattern: RotaPattern | null; rota: Rota } | null = null;
 const selectRota = (s: Data) => {
   if (resolved?.own !== s.rota || resolved.pattern !== s.pattern) resolved = { own: s.rota, pattern: s.pattern, rota: resolveRota(s.rota, s.pattern) };
@@ -196,10 +219,27 @@ export const useOwnedMonths = () => useShiftStore(useShallow((s) => ownedMonths(
 export const usePrefs = () => useShiftStore((s) => s.prefs);
 export const useShiftActions = () => useShiftStore((s) => s.actions);
 
+export const useBalances = () => useShiftStore((s) => s.balances);
+
+const selectPay = (s: Data): PaySettings => ({
+  basis: s.payBasis,
+  salary: s.salary,
+  hourlyRate: s.hourlyRate,
+  weeklyHours: s.weeklyHours,
+  multiplier: s.holidayMultiplier,
+});
+
+/** Pay settings plus the rates they work out to (see `payRates`). */
 export const usePayRates = () => {
-  const salary = useSalary();
-  const multiplier = useHolidayMultiplier();
-  return useMemo(() => ({ salary, multiplier, ...payRates(salary, multiplier) }), [salary, multiplier]);
+  const settings = useShiftStore(useShallow(selectPay));
+  return useMemo(() => ({ ...settings, ...payRates(settings) }), [settings]);
+};
+
+/** Leave balances as of `now`. */
+export const useLeaveSummary = (now: number) => {
+  const rota = useRota();
+  const balances = useBalances();
+  return useMemo(() => leaveSummary(rota, balances, now), [rota, balances, now]);
 };
 
 /** True once the persisted snapshot has been read from disk. */

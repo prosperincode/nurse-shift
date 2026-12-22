@@ -16,13 +16,13 @@ import { usePayRates, useRota } from '@/store/shift-store';
 export default function HolidaysSheet() {
   const rota = useRota();
   const now = useNow(60_000);
-  const { extra } = usePayRates();
+  const { extra, multiplier } = usePayRates();
   const nav = useRotaNav();
 
   return (
     <Sheet height="90%" className="gap-2 px-[18px] pb-safe-offset-6 pt-2">
       <View className="mb-1">
-        <SheetHeader title="Botswana holidays 2026" sub="Worked = extra pay. Off = a day owed back." />
+        <SheetHeader title="Botswana holidays 2026" sub={`On duty = 12 hours at ${multiplier}×. Off duty = a day owed back.`} />
       </View>
       {HOLIDAYS.map(([m, d, name]) => {
         const past = isPast(m, d, now);

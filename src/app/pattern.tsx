@@ -8,14 +8,12 @@ import { Sheet } from '@/components/sheet';
 import { SheetHeader } from '@/components/sheet-header';
 import { OutlineButton, PrimaryButton } from '@/components/ui/buttons';
 import { useClearPattern } from '@/hooks/use-clear-pattern';
-import { MONTH_SHORT, todayRef, type DayRef } from '@/lib/calendar';
-import { MONTHS } from '@/lib/demo-data';
+import { MONTH_NAMES, MONTH_SHORT, todayRef, type DayRef } from '@/lib/calendar';
+import { MONTHS, currentRotaMonth } from '@/lib/demo-data';
 import { DISMISS_MS, enterPop } from '@/lib/motion';
 import { PRESETS, patternLabel, patternMonth, type PatternCode, type RotaPattern } from '@/lib/pattern';
 import { useOwnedMonths, usePattern, useShiftActions } from '@/store/shift-store';
 import { useSetupPattern, useUiActions } from '@/store/ui-store';
-
-const SEPT = 8;
 
 /** "Jul, Aug and Sep" */
 const listMonths = (ms: number[]) => {
@@ -38,7 +36,7 @@ export default function PatternSheet() {
   const [start, setStart] = useState<DayRef | null>(initial?.start ?? null);
   const [m, setM] = useState(() => {
     const want = params.month ? Number(params.month) : (initial?.start.m ?? todayRef(Date.now()).m);
-    return forSetup ? SEPT : MONTHS.includes(want) ? want : SEPT;
+    return MONTHS.includes(want) ? want : currentRotaMonth(Date.now());
   });
   const [nudge, setNudge] = useState(0);
   const [confirming, setConfirming] = useState(false);
@@ -56,9 +54,9 @@ export default function PatternSheet() {
     // Fill once the sheet is out of the way, so the calendar's cascade is actually seen.
     router.back();
     setTimeout(() => {
-      if (forSetup) fillSetupDraft(patternMonth(p, SEPT, true), p);
+      if (forSetup) fillSetupDraft(patternMonth(p, m, true), p);
       else applyPattern(p, keepMine);
-      showToast(forSetup ? `September filled · ${label}` : `${label} · fills every month`);
+      showToast(forSetup ? `${MONTH_NAMES[m]} filled · ${label}` : `${label} · fills every month`);
     }, DISMISS_MS);
   };
 
@@ -93,7 +91,7 @@ export default function PatternSheet() {
           </View>
         </Animated.View>
       ) : (
-        <PrimaryButton label={forSetup ? 'Fill September' : saved ? 'Update pattern' : 'Apply pattern'} onPress={apply} />
+        <PrimaryButton label={forSetup ? `Fill ${MONTH_NAMES[m]}` : saved ? 'Update pattern' : 'Apply pattern'} onPress={apply} />
       )}
       {!forSetup && saved && (
         <OutlineButton

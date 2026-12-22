@@ -72,7 +72,7 @@ export default function ScanScreen() {
       router.back();
       setTimeout(() => {
         fillSetupDraft(map);
-        showToast('September filled from your photo');
+        showToast(`${MONTH_NAMES[m]} filled from your photo`);
       }, DISMISS_MS);
       return;
     }

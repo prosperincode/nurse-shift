@@ -7,9 +7,8 @@ export type Rota = Record<number, MonthRota>;
 /** Months the app manages rotas for (Jul–Dec 2026). */
 export const MONTHS = [6, 7, 8, 9, 10, 11];
 
-/** What the nurse did on holidays before the tracked window. */
-export const PAST_HOLIDAY_SHIFTS: Record<string, ShiftCode> = { '0-1': 'O', '0-2': 'D', '3-3': 'N', '3-4': 'O', '3-6': 'O', '4-1': 'D', '4-14': 'O' };
-export const PAST_OWED_TAKEN = 4;
+/** The tracked month nearest to `now` — where screens open. */
+export const currentRotaMonth = (now: number) => Math.min(Math.max(new Date(now).getMonth(), MONTHS[0]), MONTHS[MONTHS.length - 1]);
 
 const SEP: MonthRota = { 1: 'D', 2: 'D', 4: 'N', 5: 'N', 8: 'D', 9: 'D', 11: 'N', 12: 'N', 15: 'AL', 16: 'AL', 17: 'AL', 19: 'D', 20: 'D', 22: 'N', 23: 'N', 26: 'D', 28: 'N', 30: 'D' };
 const OCT: MonthRota = { 2: 'N', 3: 'N', 6: 'D', 7: 'D', 9: 'N', 10: 'N', 13: 'OD', 14: 'D', 15: 'D', 17: 'N', 18: 'N', 21: 'D', 22: 'D', 25: 'N', 26: 'N', 29: 'D', 30: 'D' };
@@ -32,7 +31,6 @@ export function generateMonth(m: number): MonthRota {
 export const scannedMonth = (m: number): MonthRota => (m === 9 ? { ...OCT } : generateMonth(m));
 
 export const demoRota = (): Rota => ({ 6: generateMonth(6), 7: generateMonth(7), 8: generateMonth(8) });
-export const SEPTEMBER_DEMO = SEP;
 
 export const WARDS = ['Medical', 'Surgical', 'Maternity', 'Paediatrics', 'A&E', 'ICU'];
 

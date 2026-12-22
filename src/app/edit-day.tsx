@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Text } from 'react-native';
 
 import { Sheet } from '@/components/sheet';
@@ -8,9 +9,9 @@ import { PressableScale } from '@/components/ui/pressable-scale';
 import { fmtShort, parseDayKey } from '@/lib/calendar';
 import { holidayName } from '@/lib/holidays';
 import { pula } from '@/lib/money';
-import { owedDays, shiftAt } from '@/lib/rota';
+import { shiftAt } from '@/lib/rota';
 import { ALL_CODES, SHIFT } from '@/lib/shifts';
-import { usePayRates, useRota, useShiftActions } from '@/store/shift-store';
+import { useLeaveSummary, usePayRates, useRota, useShiftActions } from '@/store/shift-store';
 import { useUiActions } from '@/store/ui-store';
 
 export default function EditDaySheet() {
@@ -18,6 +19,8 @@ export default function EditDaySheet() {
   const { m, d } = parseDayKey(day);
   const rota = useRota();
   const { extra } = usePayRates();
+  const [now] = useState(() => Date.now());
+  const lv = useLeaveSummary(now);
   const { setDay } = useShiftActions();
   const { showToast, selectRotaDay } = useUiActions();
 
@@ -39,7 +42,7 @@ export default function EditDaySheet() {
               pressScale={0.9}
               accessibilityState={{ selected: on }}
               onPress={() => {
-                if (k === 'OD' && current !== 'OD' && owedDays(rota).left <= 0) return showToast('No owed days left to book');
+                if (k === 'OD' && current !== 'OD' && lv.owed.bookable <= 0) return showToast('No owed days left to book');
                 setDay(m, d, k);
                 selectRotaDay({ m, d });
                 router.back();
